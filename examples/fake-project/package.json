@@ -4,12 +4,16 @@
   "private": true,
   "description": "A made-up helpdesk project that adopts ai-control with its own configuration only: proves the packages carry no project of their own.",
   "type": "module",
-  "scripts": { "test": "vitest run" },
-  "dependencies": {
-    "@dqa-ai-solutions/ai-control-contract": "^0.1.0",
-    "@dqa-ai-solutions/ai-control-server": "^0.1.0",
-    "@dqa-ai-solutions/ai-control-client": "^0.1.0",
-    "@dqa-ai-solutions/ai-control-guards": "^0.1.0"
+  "scripts": {
+    "test": "vitest run"
   },
-  "devDependencies": { "vitest": "^4.0.18" }
+  "dependencies": {
+    "@dqa-ai-solutions/ai-control-contract": "^0.2.0",
+    "@dqa-ai-solutions/ai-control-server": "^0.2.0",
+    "@dqa-ai-solutions/ai-control-client": "^0.2.0",
+    "@dqa-ai-solutions/ai-control-guards": "^0.2.0"
+  },
+  "devDependencies": {
+    "vitest": "^4.0.18"
+  }
 }

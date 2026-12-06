@@ -1,7 +1,7 @@
 // Policy kinds: each one folds its own ledger lines into its part of the bundle, and turns an administrator's request
 // into one ledger line (or says why not). Three stock kinds; a project adds its own by implementing PolicyKind.
-import { checkTopic, TOPIC_LIMITS } from '@dqa-ai-solutions/ai-control-contract';
-import type { DeniedTopic, SettingState, SwitchState } from '@dqa-ai-solutions/ai-control-contract';
+import { checkIncident, checkSystem, checkTopic, INCIDENT_ID, SYSTEM_ID, TOPIC_LIMITS } from '@dqa-ai-solutions/ai-control-contract';
+import type { AiSystem, DeniedTopic, IncidentState, SettingState, SwitchState } from '@dqa-ai-solutions/ai-control-contract';
 import { canonical } from './ledger.js';
 import type { Entry } from './ledger.js';
 
@@ -12,6 +12,11 @@ export interface KindError { error: 'unknown_key' | 'invalid' | 'unchanged'; id:
 export interface PolicyKind<S = unknown> {
   /** Key in `bundle.policies` and in the route `/v1/policy/:kind/:key`. */
   name: string;
+  /** Sent to the services that poll (default true). Governance records (the register, incidents) are for the admin
+   *  screen only: a read token does not get them. */
+  served?: boolean;
+  /** Taken back by a roll back (default true). Records of what happened (incidents) never are. */
+  rollsBack?: boolean;
   /** Ledger actions this kind folds. */
   actions: readonly string[];
   fold(entries: readonly Entry[]): S;
@@ -163,5 +168,85 @@ export function deniedTopicsKind(o: { maxTopics?: number } = {}): PolicyKind<{ t
     },
     keys: (s) => s.topics.map((t) => t.id),
     valueOf: (s, key) => { const t = s.topics.find((x) => x.id === key); return t ? strip(t) : null; },
+  };
+}
+
+// ── register of AI systems ───────────────────────────────────────────────────────────────────────────────────────────
+
+export const SYSTEM_SET = 'system.set';
+export const SYSTEM_REMOVE = 'system.remove';
+
+export interface RegisteredSystem extends AiSystem { id: string; changedBy: { id: string; name: string } | null; changedAt: string | null }
+
+/** The inventory: one entry per AI system, each change a ledger line with a reason. Not served to the services. */
+export function registerKind(): PolicyKind<{ systems: RegisteredSystem[] }> {
+  const strip = (s: RegisteredSystem): AiSystem => { const { id: _i, changedBy: _b, changedAt: _a, ...rest } = s; return rest; };
+  return {
+    name: 'register',
+    served: false,
+    actions: [SYSTEM_SET, SYSTEM_REMOVE],
+    fold(entries) {
+      const m = new Map<string, RegisteredSystem>();
+      for (const e of entries) {
+        if (e.action === SYSTEM_REMOVE) m.delete(e.target);
+        else m.set(e.target, { id: e.target, ...(e.after as AiSystem), changedBy: e.actor, changedAt: e.at });
+      }
+      return { systems: [...m.values()] };
+    },
+    change(state, key, value) {
+      const cur = state.systems.find((s) => s.id === key);
+      if (value === null) {
+        if (!cur) return { error: 'unknown_key', id: 'unknown_system', message: `no system "${key}"` };
+        return { action: SYSTEM_REMOVE, target: key, before: strip(cur), after: null };
+      }
+      if (!SYSTEM_ID.test(key)) return { error: 'invalid', id: 'system_id', message: 'system id: lowercase letters, digits, dashes, at most 40' };
+      const c = checkSystem(value);
+      if (!c.ok) return { error: 'invalid', id: 'system_invalid', message: c.error };
+      if (cur && canonical(strip(cur)) === canonical(c.value)) return { error: 'unchanged', id: 'system_same', message: 'system is already so' };
+      return { action: SYSTEM_SET, target: key, before: cur ? strip(cur) : null, after: c.value };
+    },
+    keys: (s) => s.systems.map((x) => x.id),
+    valueOf: (s, key) => { const x = s.systems.find((y) => y.id === key); return x ? strip(x) : null; },
+  };
+}
+
+// ── incidents ────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+export const INCIDENT_SET = 'incident.set';
+
+/** Incident records: opened, updated, contained, closed — each step a ledger line, nothing removed. Not served. */
+export function incidentsKind(): PolicyKind<{ incidents: IncidentState[] }> {
+  const strip = (s: IncidentState) => { const { id: _i, openedAt: _o, openedBy: _ob, changedAt: _c, changedBy: _cb, closedAt: _x, ...rest } = s; return rest; };
+  return {
+    name: 'incidents',
+    served: false,
+    rollsBack: false,
+    actions: [INCIDENT_SET],
+    fold(entries) {
+      const m = new Map<string, IncidentState>();
+      for (const e of entries) {
+        const was = m.get(e.target);
+        const v = e.after as IncidentState;
+        m.set(e.target, {
+          ...v, id: e.target,
+          openedAt: was?.openedAt ?? e.at, openedBy: was?.openedBy ?? e.actor,
+          changedAt: e.at, changedBy: e.actor,
+          closedAt: v.status === 'closed' ? (was?.closedAt ?? e.at) : null,
+        });
+      }
+      return { incidents: [...m.values()] };
+    },
+    change(state, key, value) {
+      if (!INCIDENT_ID.test(key)) return { error: 'invalid', id: 'incident_id', message: 'incident id: lowercase letters, digits, dashes, at most 40' };
+      if (value === null) return { error: 'invalid', id: 'incident_keep', message: 'an incident is closed, never removed' };
+      const cur = state.incidents.find((x) => x.id === key);
+      const c = checkIncident(value);
+      if (!c.ok) return { error: 'invalid', id: 'incident_invalid', message: c.error };
+      if (cur && canonical(strip(cur)) === canonical(c.value)) return { error: 'unchanged', id: 'incident_same', message: 'incident is already so' };
+      return { action: INCIDENT_SET, target: key, before: cur ? strip(cur) : null, after: c.value };
+    },
+    keys: (s) => s.incidents.map((x) => x.id),
+    // an incident never goes back: roll back leaves the record as it stands
+    valueOf: (s, key) => { const x = s.incidents.find((y) => y.id === key); return x ? strip(x) : null; },
   };
 }

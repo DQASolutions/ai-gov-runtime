@@ -61,3 +61,47 @@ describe('outcomes', () => {
     expect(isBlocked('answered')).toBe(false);
   });
 });
+
+import { checkIncident, checkManifest, checkReport, checkSystem, mergeWindow, quantile, reviewDue, unapproved, LATENCY_BOUNDS_MS } from '../src/index.js';
+
+describe('governance shapes', () => {
+  const system = {
+    name: 'A', purpose: 'p', users: 'u', affected: 'a', riskLevel: 'high', oversight: 'o',
+    risks: [{ risk: 'r', mitigation: 'm' }], roles: { accountable: 'x', approveRelease: 'y', stop: 'z', readLogs: 'w' },
+    features: ['chat'], models: [{ id: 'm1', digest: 'd1' }], data: [], assessedOn: '2026-01-31', reviewEveryDays: 30,
+  };
+  it('a register entry needs its risks with mitigations, its roles and a known risk level', () => {
+    expect(checkSystem(system).ok).toBe(true);
+    expect(checkSystem({ ...system, risks: [] })).toMatchObject({ ok: false });
+    expect(checkSystem({ ...system, riskLevel: 'extreme' })).toMatchObject({ ok: false });
+    expect(checkSystem({ ...system, roles: { accountable: 'x' } })).toMatchObject({ ok: false });
+    expect(checkSystem({ ...system, assessedOn: '31/01/2026' })).toMatchObject({ ok: false });
+    expect(reviewDue(system)).toBe('2026-03-02');
+  });
+  it('what runs against what was approved', () => {
+    expect(unapproved({ release: '1', models: [{ id: 'm', digest: 'd1' }] }, { approved: { release: '1', modelDigests: ['d1'] } })).toEqual([]);
+    expect(unapproved({ release: '2' }, { approved: { release: '1', modelDigests: ['d1'] } })).toEqual(['release 2 is not the approved 1', 'model digest not said']);
+    expect(unapproved(undefined, {})).toEqual([]);
+  });
+  it('manifests, reports and windows are checked and add up', () => {
+    expect(checkManifest({ models: [{ revision: 'x' }] })).toMatchObject({ ok: false });
+    expect(checkManifest({ components: { 'bad name!': '1' } })).toMatchObject({ ok: false });
+    const h = new Array(LATENCY_BOUNDS_MS.length + 1).fill(0);
+    const a = { from: '2026-01-01T00:00:00Z', to: '2026-01-01T00:01:00Z', outcomes: { answered: 1 }, latency: { total: h.map((_, i) => (i === 3 ? 9 : 0)) } };
+    const b = { from: '2025-12-31T23:59:00Z', to: '2026-01-01T00:00:30Z', outcomes: { answered: 1, error: 1 }, latency: { total: h.map((_, i) => (i === 11 ? 1 : 0)) } };
+    expect(checkReport({ feature: 'chat', instance: 'i', window: a }).ok).toBe(true);
+    expect(checkReport({ feature: 'chat', instance: 'i', window: { ...a, latency: { total: [1] } } })).toMatchObject({ ok: false });
+    const m = mergeWindow(a, b);
+    expect(m).toMatchObject({ from: b.from, to: a.to, outcomes: { answered: 2, error: 1 } });
+    expect(quantile(m.latency!['total']!, 0.5)).toBe(1000);
+    expect(quantile(m.latency!['total']!, 0.99)).toBe(Infinity);
+    expect(quantile(h, 0.9)).toBeNull();
+  });
+  it('an incident is closed only with its cause', () => {
+    const i = { title: 't', severity: 'serious', features: [], startedAt: '2026-01-01T00:00:00Z', description: 'd' };
+    expect(checkIncident(i)).toMatchObject({ ok: true, value: { status: 'open' } });
+    expect(checkIncident({ ...i, status: 'closed' })).toMatchObject({ ok: false });
+    expect(checkIncident({ ...i, status: 'closed', cause: 'c' }).ok).toBe(true);
+    expect(checkIncident({ ...i, severity: 'catastrophic' })).toMatchObject({ ok: false });
+  });
+});

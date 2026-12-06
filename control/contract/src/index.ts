@@ -161,3 +161,8 @@ export function parseBundle(input: unknown): Checked<PolicyBundle> {
   }
   return { ok: true, value: { schema, ledgerId, seq, head, at, policies } };
 }
+
+/** Where a client sends what it runs and how its turns went (`Report`), next to the poll. */
+export const REPORT_PATH = '/v1/report';
+
+export * from './governance.js';

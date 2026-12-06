@@ -1,23 +1,36 @@
 {
   "name": "@dqa-ai-solutions/ai-control-client",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "What an AI service embeds: polls the policy bundle (default every 60 s), keeps the last good copy on disk, never goes back to an older version, reports the version it holds or why it could not apply one.",
   "license": "Apache-2.0",
   "type": "module",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
   "exports": {
-    ".": { "types": "./dist/index.d.ts", "import": "./dist/index.js" },
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
     "./package.json": "./package.json"
   },
-  "files": ["dist"],
+  "files": [
+    "dist"
+  ],
   "scripts": {
     "build": "tsc -p .",
     "test": "vitest run",
     "lint": "tsc --noEmit -p .",
     "clean": "rm -rf dist"
   },
-  "dependencies": {"@dqa-ai-solutions/ai-control-contract": "^0.1.0"},
-  "devDependencies": { "@types/node": "^25.3.5", "typescript": "^5.9.3", "vitest": "^4.0.18" },
-  "engines": { "node": ">=20" }
+  "dependencies": {
+    "@dqa-ai-solutions/ai-control-contract": "^0.2.0"
+  },
+  "devDependencies": {
+    "@types/node": "^25.3.5",
+    "typescript": "^5.9.3",
+    "vitest": "^4.0.18"
+  },
+  "engines": {
+    "node": ">=20"
+  }
 }

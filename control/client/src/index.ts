@@ -14,10 +14,13 @@
 //     and the reason goes back to the server on the next poll (`x-policy-error`), so the admin screen shows it.
 //   · Every poll says who is asking and what it holds (`x-ai-feature`, `x-ai-instance`, `x-policy-seq`,
 //     `x-policy-ledger`): the admin screen sees which services follow which version, and which went silent.
+//   · After each poll it reports (`POST /v1/report`) what it runs (`manifest`, sent when it changes and once an hour)
+//     and how its turns went since the last report (`record()`: outcome, latencies, sums — counts only, never the words).
+//     A report that fails is kept and added to the next one. A server without reports (404) is not asked again.
 import fs from 'node:fs';
 import { hostname } from 'node:os';
-import { HEADERS, parseBundle } from '@dqa-ai-solutions/ai-control-contract';
-import type { DeniedTopic, PolicyBundle, SettingState, SwitchState } from '@dqa-ai-solutions/ai-control-contract';
+import { bucketOf, HEADERS, LATENCY_BOUNDS_MS, mergeWindow, parseBundle, REPORT_PATH } from '@dqa-ai-solutions/ai-control-contract';
+import type { DeniedTopic, Manifest, PolicyBundle, SettingState, SwitchState, Window } from '@dqa-ai-solutions/ai-control-contract';
 
 export interface ClientOptions {
   /** The feature this service runs (switch key); it is what the client reports and what `isOn()` answers. */
@@ -40,6 +43,19 @@ export interface ClientOptions {
   onChange?: (b: PolicyBundle) => void;
   fetchImpl?: typeof fetch;
   now?: () => Date;
+  /** What this service runs: release, models (with weight digests), prompt and knowledge versions… */
+  manifest?: Manifest | (() => Manifest);
+  /** Send reports (default true when reading from `url`). */
+  report?: boolean;
+}
+
+/** One turn, as `record()` takes it. */
+export interface TurnRecord {
+  outcome: string;
+  /** Latencies in ms by name (`total`, `queue`, `firstToken`…). */
+  latencyMs?: Record<string, number>;
+  /** Amounts by name (`tokensIn`, `tokensOut`…). */
+  sums?: Record<string, number>;
 }
 
 export interface FeatureState {
@@ -65,6 +81,9 @@ export class PolicyClient {
   private error: string | null = null;
   private refused: string | null = null;
   private timer: ReturnType<typeof setInterval> | null = null;
+  private pending: Window | null = null;
+  private sentManifest: { text: string; at: number } | null = null;
+  private reporting = true;
 
   constructor(private readonly o: ClientOptions) {
     if (o.cacheFile && fs.existsSync(o.cacheFile)) {
@@ -163,11 +182,59 @@ export class PolicyClient {
     }
   }
 
+  /** Count one turn into the next report. */
+  record(t: TurnRecord): void {
+    const at = (this.o.now?.() ?? new Date()).toISOString();
+    const latency: Record<string, number[]> = {};
+    for (const [k, ms] of Object.entries(t.latencyMs ?? {})) {
+      if (!Number.isFinite(ms) || ms < 0) continue;
+      const h: number[] = new Array<number>(LATENCY_BOUNDS_MS.length + 1).fill(0);
+      h[bucketOf(ms)] = 1;
+      latency[k] = h;
+    }
+    const sums = Object.fromEntries(Object.entries(t.sums ?? {}).filter(([, n]) => Number.isFinite(n) && n >= 0));
+    const w: Window = { from: at, to: at, outcomes: { [t.outcome.slice(0, 120)]: 1 }, ...(Object.keys(latency).length ? { latency } : {}), ...(Object.keys(sums).length ? { sums } : {}) };
+    this.pending = this.pending ? mergeWindow(this.pending, w) : w;
+  }
+
+  private manifestNow(): Manifest | undefined {
+    const m = this.o.manifest;
+    return typeof m === 'function' ? m() : m;
+  }
+
+  /** Send what is pending (turns, and the manifest when it changed or an hour passed). Nothing to say → no request. */
+  async report(): Promise<void> {
+    if (!this.o.url || this.o.report === false || !this.reporting) return;
+    const now = (this.o.now?.() ?? new Date()).getTime();
+    const manifest = this.manifestNow();
+    const text = manifest ? JSON.stringify(manifest) : '';
+    const sendManifest = !!manifest && (!this.sentManifest || this.sentManifest.text !== text || now - this.sentManifest.at > 3_600_000);
+    const window = this.pending;
+    if (!sendManifest && !window) return;
+    this.pending = null;
+    try {
+      const h = this.headers();
+      const r = await (this.o.fetchImpl ?? fetch)(`${this.o.url.replace(/\/$/, '')}${REPORT_PATH}`, {
+        method: 'POST',
+        headers: { ...h, 'content-type': 'application/json' },
+        body: JSON.stringify({ feature: this.o.feature, instance: h[HEADERS.instance], ...(sendManifest ? { manifest } : {}), ...(window ? { window } : {}) }),
+        signal: AbortSignal.timeout(this.o.timeoutMs ?? 5000),
+      });
+      if (r.status === 404) { this.reporting = false; return; }
+      if (r.status !== 200) throw new Error(`report answered ${r.status}`);
+      if (sendManifest) this.sentManifest = { text, at: now };
+    } catch {
+      // keep what was not sent for the next report
+      if (window) this.pending = this.pending ? mergeWindow(window, this.pending) : window;
+    }
+  }
+
   /** Read now, then every `everyMs`. The timer does not keep the process alive. */
   start(): this {
     if (!this.o.url && !this.o.file) return this;
-    void this.refresh();
-    this.timer = setInterval(() => void this.refresh(), this.o.everyMs ?? 60_000);
+    const tick = async () => { await this.refresh(); await this.report(); };
+    void tick();
+    this.timer = setInterval(() => void tick(), this.o.everyMs ?? 60_000);
     this.timer.unref?.();
     return this;
   }

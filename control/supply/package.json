@@ -1,0 +1,36 @@
+{
+  "name": "@dqa-ai-solutions/ai-control-supply",
+  "version": "0.2.0",
+  "description": "Supply-chain and isolation checks for an AI deployment, read from `docker compose config --format json` and Dockerfiles: images pinned by digest, isolated services on internal networks only, no host network, no privileged containers, no container socket. A CLI for CI and a function for tests.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "bin": {
+    "ai-control-supply": "./dist/cli.js"
+  },
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc -p .",
+    "test": "vitest run",
+    "lint": "tsc --noEmit -p .",
+    "clean": "rm -rf dist"
+  },
+  "devDependencies": {
+    "@types/node": "^25.3.5",
+    "typescript": "^5.9.3",
+    "vitest": "^4.0.18"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

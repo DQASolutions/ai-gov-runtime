@@ -7,3 +7,5 @@ export { INVISIBLE, TEMPLATE_TOKEN, stripInvisible, safeInput, safeOwnWords, fen
 export type { MaskRule } from './text.js';
 export { en, vi, foldVi } from './packs.js';
 export type { LanguagePack } from './packs.js';
+export { quotaGuard, memoryCounter } from './quota.js';
+export type { QuotaRule, QuotaCounter } from './quota.js';
