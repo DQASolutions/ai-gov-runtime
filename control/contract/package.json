@@ -1,0 +1,23 @@
+{
+  "name": "@dqa-ai-solutions/ai-control-contract",
+  "version": "0.1.0",
+  "description": "The shapes every part agrees on: the policy bundle (switches, settings, denied topics), what a service reports back, the turn outcomes. Pure: no Node builtin, no I/O.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": { "types": "./dist/index.d.ts", "import": "./dist/index.js" },
+    "./package.json": "./package.json"
+  },
+  "files": ["dist"],
+  "scripts": {
+    "build": "tsc -p .",
+    "test": "vitest run",
+    "lint": "tsc --noEmit -p .",
+    "clean": "rm -rf dist"
+  },
+  "dependencies": {},
+  "devDependencies": { "@types/node": "^25.3.5", "typescript": "^5.9.3", "vitest": "^4.0.18" },
+  "engines": { "node": ">=20" }
+}

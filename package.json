@@ -1,0 +1,23 @@
+{
+  "name": "ai-control-runtime-workspace",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Source of @dqa-ai-solutions/ai-control-*: one place to switch AI features off, deny topics and tune settings, every change in a hash-chained admin ledger; a client every AI service embeds that polls the current policy bundle and keeps its last copy; a guard pipeline (input / tool / output) that enforces it. No project names, no project wording: those live in each project's configuration.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "workspaces": ["control/contract", "control/server", "control/client", "control/guards", "examples/*"],
+  "scripts": {
+    "build": "turbo build",
+    "test": "turbo test",
+    "lint": "turbo lint",
+    "clean": "turbo clean && rm -rf node_modules"
+  },
+  "devDependencies": {
+    "@types/node": "^25.3.5",
+    "turbo": "^2.3.0",
+    "typescript": "^5.9.3",
+    "vitest": "^4.0.18"
+  },
+  "engines": { "node": ">=20" },
+  "packageManager": "npm@10.9.2"
+}
