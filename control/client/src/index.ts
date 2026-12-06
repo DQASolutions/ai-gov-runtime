@@ -47,6 +47,8 @@ export interface ClientOptions {
   manifest?: Manifest | (() => Manifest);
   /** Send reports (default true when reading from `url`). */
   report?: boolean;
+  /** Path at `url` the reports go to (default `/v1/report`). A relay serves its own path. */
+  reportPath?: string;
 }
 
 /** One turn, as `record()` takes it. */
@@ -223,7 +225,7 @@ export class PolicyClient {
     this.pending = null;
     try {
       const h = this.headers();
-      const r = await (this.o.fetchImpl ?? fetch)(`${this.o.url.replace(/\/$/, '')}${REPORT_PATH}`, {
+      const r = await (this.o.fetchImpl ?? fetch)(`${this.o.url.replace(/\/$/, '')}${this.o.reportPath ?? REPORT_PATH}`, {
         method: 'POST',
         headers: { ...h, 'content-type': 'application/json' },
         body: JSON.stringify({ feature: this.o.feature, instance: h[HEADERS.instance], ...(sendManifest ? { manifest } : {}), ...(window ? { window } : {}) }),

@@ -1,6 +1,6 @@
 {
   "name": "@dqa-ai-solutions/ai-control-client",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "What an AI service embeds: polls the policy bundle (default every 60 s), keeps the last good copy on disk, never goes back to an older version, reports the version it holds or why it could not apply one.",
   "license": "Apache-2.0",
   "type": "module",

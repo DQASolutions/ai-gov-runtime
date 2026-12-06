@@ -55,6 +55,18 @@ describe('reports', () => {
     expect((s.reports[0] as { window: unknown }).window).toMatchObject({ outcomes: { answered: 1 }, sums: { humanKept: 2, humanChanged: 1 } });
   });
 
+  it('reports to the path a relay serves when one is given', async () => {
+    const urls: string[] = [];
+    const s = server();
+    const fetchImpl = (async (url: string, init?: RequestInit) => { urls.push(`${init?.method ?? 'GET'} ${url}`); return s.fetchImpl(url, init); }) as typeof fetch;
+    const c = new PolicyClient({ feature: 'chat', url: 'http://relay/', path: '/m/v1/ai-control/switches', reportPath: '/m/v1/ai-control/report', instance: 'i1', fetchImpl });
+    c.record({ outcome: 'answered' });
+    await c.refresh();
+    await c.report();
+    expect(urls).toEqual(['GET http://relay/m/v1/ai-control/switches', 'POST http://relay/m/v1/ai-control/report']);
+    expect(s.reports).toHaveLength(1);
+  });
+
   it('keeps a window that failed to send and adds it to the next one', async () => {
     const s = server();
     const c = new PolicyClient({ feature: 'chat', url: 'http://x', fetchImpl: s.fetchImpl });
