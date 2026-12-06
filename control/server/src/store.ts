@@ -10,7 +10,7 @@ import type { PolicyKind } from './kinds.js';
 export const REASON_MIN = 5;
 export const REASON_MAX = 500;
 
-export type Failure = { ok: false; code: 'unknown_kind' | 'unknown_key' | 'invalid' | 'unchanged' | 'ledger_broken'; message: string };
+export type Failure = { ok: false; code: 'unknown_kind' | 'unknown_key' | 'invalid' | 'unchanged' | 'ledger_broken'; id: string; message: string };
 export type Changed = { ok: true; entries: Entry[]; bundle: PolicyBundle };
 
 export function cleanReason(reason: unknown): string | null {
@@ -35,6 +35,9 @@ export interface AuditAction {
 export interface StoreOptions {
   /** Audit-only acts by route name (`POST /v1/audit/:name`). */
   audit?: Record<string, AuditAction>;
+  /** A project's own wording, by message id (`reason`, `actor`, `ledger_broken`, `unknown_kind`, `already_on`,
+   *  `already_off`, `rollback_range`, `rollback_same`, … — see `id` on each failure). Unlisted ids keep the English text. */
+  messages?: Record<string, string>;
   /** A client not heard from for this long is shown as silent (default 150 s: two and a half 60-second polls). */
   staleMs?: number;
 }
@@ -66,14 +69,18 @@ export class PolicyStore {
     };
   }
 
+  private fail(code: Failure['code'], id: string, message: string): Failure {
+    return { ok: false, code, id, message: this.o.messages?.[id] ?? message };
+  }
+
   private kind(name: string) { return this.kinds.find((k) => k.name === name); }
 
   private guard(reason: unknown, actor: unknown): Failure | { reason: string; actor: Actor } {
-    if (!this.ledger.intact) return { ok: false, code: 'ledger_broken', message: 'admin ledger is broken — nothing more is written' };
+    if (!this.ledger.intact) return this.fail('ledger_broken', 'ledger_broken', 'admin ledger is broken — nothing more is written');
     const r = cleanReason(reason);
-    if (!r) return { ok: false, code: 'invalid', message: `reason: ${REASON_MIN}–${REASON_MAX} characters` };
+    if (!r) return this.fail('invalid', 'reason', `reason: ${REASON_MIN}–${REASON_MAX} characters`);
     const a = cleanActor(actor);
-    if (!a) return { ok: false, code: 'invalid', message: 'actor: { id, name } of the person acting' };
+    if (!a) return this.fail('invalid', 'actor', 'actor: { id, name } of the person acting');
     return { reason: r, actor: a };
   }
 
@@ -82,9 +89,9 @@ export class PolicyStore {
     const g = this.guard(reason, actor);
     if ('ok' in g) return g;
     const k = this.kind(kind);
-    if (!k) return { ok: false, code: 'unknown_kind', message: `no policy kind "${kind}"` };
+    if (!k) return this.fail('unknown_kind', 'unknown_kind', `no policy kind "${kind}"`);
     const c = k.change(this.bundle().policies[k.name], key, value);
-    if (isKindError(c)) return { ok: false, code: c.error, message: c.message };
+    if (isKindError(c)) return this.fail(c.error, c.id, c.message);
     const entry = this.ledger.append({ ...c, reason: g.reason, actor: g.actor });
     return { ok: true, entries: [entry], bundle: this.bundle() };
   }
@@ -94,7 +101,7 @@ export class PolicyStore {
     const g = this.guard(reason, actor);
     if ('ok' in g) return g;
     if (typeof toSeq !== 'number' || !Number.isInteger(toSeq) || toSeq < 0 || toSeq >= this.ledger.seq) {
-      return { ok: false, code: 'invalid', message: `toSeq: a version in [0, ${this.ledger.seq - 1}]` };
+      return this.fail('invalid', 'rollback_range', `toSeq: a version in [0, ${this.ledger.seq - 1}]`);
     }
     const then = this.bundle(new Date(), toSeq).policies, now = this.bundle().policies;
     const entries: Entry[] = [];
@@ -108,18 +115,18 @@ export class PolicyStore {
         entries.push(this.ledger.append({ ...c, reason: `${g.reason} (back to version ${toSeq})`, actor: g.actor }));
       }
     }
-    if (!entries.length) return { ok: false, code: 'unchanged', message: `version ${toSeq} is what holds now` };
+    if (!entries.length) return this.fail('unchanged', 'rollback_same', `version ${toSeq} is what holds now`);
     return { ok: true, entries, bundle: this.bundle() };
   }
 
   /** An audit-only act (`POST /v1/audit/:name`). */
   audit(name: string, body: Record<string, unknown>): { ok: true; entry: Entry } | Failure {
     const a = Object.hasOwn(this.o.audit ?? {}, name) ? this.o.audit![name] : undefined;
-    if (!a) return { ok: false, code: 'unknown_kind', message: `no audit act "${name}"` };
+    if (!a) return this.fail('unknown_kind', 'unknown_audit', `no audit act "${name}"`);
     const g = this.guard(body['reason'], body['actor']);
     if ('ok' in g) return g;
     const r = a.read(body);
-    if ('error' in r) return { ok: false, code: 'invalid', message: r.error };
+    if ('error' in r) return this.fail('invalid', 'audit_invalid', r.error);
     return { ok: true, entry: this.ledger.append({ action: a.action, target: r.target, before: null, after: r.after, reason: g.reason, actor: g.actor }) };
   }
 

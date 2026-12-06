@@ -118,7 +118,7 @@ async function route(req: IncomingMessage, res: ServerResponse, o: ServerOptions
       const kind = m[1]!, key = m[2]!;
       const value = p.startsWith('/v1/switches/') ? { on: b['on'] } : p.startsWith('/v1/settings/') ? { value: b['value'] } : b['value'];
       const r = store.change(kind, key, value, b['reason'], b['actor']);
-      if (!r.ok) { send(res, STATUS[r.code], { error: r.code, message: r.message }); return; }
+      if (!r.ok) { send(res, STATUS[r.code], { error: r.code, id: r.id, message: r.message }); return; }
       const legacy = p.startsWith('/v1/switches/') || p.startsWith('/v1/settings/');
       send(res, 200, legacy ? { entry: r.entries[0], snapshot: legacySnapshot(store) } : { entries: r.entries, bundle: r.bundle });
       return;
@@ -126,7 +126,7 @@ async function route(req: IncomingMessage, res: ServerResponse, o: ServerOptions
     if (p === '/v1/rollback') {
       const b = await readJson(req, o.maxBody ?? 65536);
       const r = store.rollback(b['toSeq'], b['reason'], b['actor']);
-      if (!r.ok) { send(res, STATUS[r.code], { error: r.code, message: r.message }); return; }
+      if (!r.ok) { send(res, STATUS[r.code], { error: r.code, id: r.id, message: r.message }); return; }
       send(res, 200, { entries: r.entries, bundle: r.bundle });
       return;
     }
@@ -134,7 +134,7 @@ async function route(req: IncomingMessage, res: ServerResponse, o: ServerOptions
     if (a) {
       const b = await readJson(req, o.maxBody ?? 65536);
       const r = store.audit(a[1]!, b);
-      if (!r.ok) { send(res, STATUS[r.code], { error: r.code, message: r.message }); return; }
+      if (!r.ok) { send(res, STATUS[r.code], { error: r.code, id: r.id, message: r.message }); return; }
       send(res, 200, { entry: r.entry });
       return;
     }

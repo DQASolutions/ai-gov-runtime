@@ -6,7 +6,8 @@ import { canonical } from './ledger.js';
 import type { Entry } from './ledger.js';
 
 export interface Change { action: string; target: string; before: unknown; after: unknown }
-export interface KindError { error: 'unknown_key' | 'invalid' | 'unchanged'; message: string }
+/** `id` names the message so a project can word it its own way (`StoreOptions.messages`). */
+export interface KindError { error: 'unknown_key' | 'invalid' | 'unchanged'; id: string; message: string }
 
 export interface PolicyKind<S = unknown> {
   /** Key in `bundle.policies` and in the route `/v1/policy/:kind/:key`. */
@@ -79,10 +80,10 @@ export function switchesKind(features: Feature[]): PolicyKind<{ features: Switch
     },
     change(state, key, value) {
       const cur = state.features.find((s) => s.key === key);
-      if (!cur) return { error: 'unknown_key', message: `no feature "${key}"` };
+      if (!cur) return { error: 'unknown_key', id: 'unknown_feature', message: `no feature "${key}"` };
       const on = typeof value === 'boolean' ? value : (value as { on?: unknown } | null)?.on;
-      if (typeof on !== 'boolean') return { error: 'invalid', message: 'on: true/false' };
-      if (cur.on === on) return { error: 'unchanged', message: on ? 'already on' : 'already off' };
+      if (typeof on !== 'boolean') return { error: 'invalid', id: 'switch_value', message: 'on: true/false' };
+      if (cur.on === on) return (on ? { error: 'unchanged', id: 'already_on', message: 'already on' } : { error: 'unchanged', id: 'already_off', message: 'already off' });
       return { action: SWITCH_ACTION, target: key, before: { on: cur.on }, after: { on } };
     },
     keys: (s) => s.features.map((f) => f.key),
@@ -112,11 +113,11 @@ export function settingsKind(defs: Record<string, SettingDef>): PolicyKind<Recor
     },
     change(state, key, value) {
       const d = Object.hasOwn(defs, key) ? defs[key] : undefined;
-      if (!d) return { error: 'unknown_key', message: `no setting "${key}"` };
+      if (!d) return { error: 'unknown_key', id: 'unknown_setting', message: `no setting "${key}"` };
       const v = typeof value === 'number' ? value : (value as { value?: unknown } | null)?.value;
-      if (typeof v !== 'number' || !Number.isFinite(v) || v < d.min || v > d.max) return { error: 'invalid', message: `value: a number in [${d.min}, ${d.max}]` };
+      if (typeof v !== 'number' || !Number.isFinite(v) || v < d.min || v > d.max) return { error: 'invalid', id: 'setting_range', message: `value: a number in [${d.min}, ${d.max}]` };
       const cur = state[key]!.value;
-      if (cur === v) return { error: 'unchanged', message: `already ${cur}` };
+      if (cur === v) return { error: 'unchanged', id: 'setting_same', message: `already ${cur}` };
       return { action: SETTING_ACTION, target: key, before: { value: cur }, after: { value: v } };
     },
     keys: (s) => Object.keys(s),
@@ -150,14 +151,14 @@ export function deniedTopicsKind(o: { maxTopics?: number } = {}): PolicyKind<{ t
     change(state, key, value) {
       const cur = state.topics.find((t) => t.id === key);
       if (value === null) {
-        if (!cur) return { error: 'unknown_key', message: `no topic "${key}"` };
+        if (!cur) return { error: 'unknown_key', id: 'unknown_topic', message: `no topic "${key}"` };
         return { action: TOPIC_REMOVE, target: key, before: strip(cur), after: null };
       }
       const c = checkTopic(key, value);
-      if (!c.ok) return { error: 'invalid', message: c.error };
+      if (!c.ok) return { error: 'invalid', id: 'topic_invalid', message: c.error };
       const next = strip(c.value);
-      if (cur && canonical(strip(cur)) === canonical(next)) return { error: 'unchanged', message: 'topic is already so' };
-      if (!cur && state.topics.length >= max) return { error: 'invalid', message: `at most ${max} topics` };
+      if (cur && canonical(strip(cur)) === canonical(next)) return { error: 'unchanged', id: 'topic_same', message: 'topic is already so' };
+      if (!cur && state.topics.length >= max) return { error: 'invalid', id: 'topic_limit', message: `at most ${max} topics` };
       return { action: TOPIC_SET, target: key, before: cur ? strip(cur) : null, after: next };
     },
     keys: (s) => s.topics.map((t) => t.id),

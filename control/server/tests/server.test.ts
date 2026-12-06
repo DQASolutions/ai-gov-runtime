@@ -211,3 +211,14 @@ describe('http', () => {
     expect(b.clients).toHaveLength(1);
   });
 });
+
+describe('project wording', () => {
+  it('words failures the project\'s way by message id, English otherwise', () => {
+    const s = new PolicyStore(new Ledger(tmp()), [switchesKind(FEATURES)], { messages: { reason: 'R!', already_off: 'OFF!' } });
+    expect(s.change('switches', 'chat', false, 'no', who)).toMatchObject({ code: 'invalid', id: 'reason', message: 'R!' });
+    s.change('switches', 'chat', false, 'incident 7', who);
+    expect(s.change('switches', 'chat', false, 'incident 7', who)).toMatchObject({ code: 'unchanged', id: 'already_off', message: 'OFF!' });
+    expect(s.change('switches', 'chat', true, 'incident over', who).ok).toBe(true);
+    expect(s.change('switches', 'chat', true, 'incident over', who)).toMatchObject({ id: 'already_on', message: 'already on' });
+  });
+});
