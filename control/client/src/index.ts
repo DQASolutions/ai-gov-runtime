@@ -197,6 +197,15 @@ export class PolicyClient {
     this.pending = this.pending ? mergeWindow(this.pending, w) : w;
   }
 
+  /** Add amounts that are not a turn (people's decisions on a suggestion: kept, changed…) into the next report. */
+  count(sums: Record<string, number>): void {
+    const s = Object.fromEntries(Object.entries(sums).filter(([k, n]) => /^[a-zA-Z0-9_-]{1,40}$/.test(k) && Number.isFinite(n) && n >= 0));
+    if (!Object.keys(s).length) return;
+    const at = (this.o.now?.() ?? new Date()).toISOString();
+    const w: Window = { from: at, to: at, outcomes: {}, sums: s };
+    this.pending = this.pending ? mergeWindow(this.pending, w) : w;
+  }
+
   private manifestNow(): Manifest | undefined {
     const m = this.o.manifest;
     return typeof m === 'function' ? m() : m;

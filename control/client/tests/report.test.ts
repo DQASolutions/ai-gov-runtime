@@ -44,6 +44,17 @@ describe('reports', () => {
     expect(s.reports[1]).not.toHaveProperty('window');
   });
 
+  it('counts amounts that are not turns: they add to sums, never to the turns', async () => {
+    const s = server();
+    const c = new PolicyClient({ feature: 'triage', url: 'http://x', fetchImpl: s.fetchImpl });
+    c.record({ outcome: 'answered' });
+    c.count({ humanKept: 1 });
+    c.count({ humanChanged: 1, 'bad key!': 3, negative: -1 });
+    c.count({ humanKept: 1 });
+    await c.report();
+    expect((s.reports[0] as { window: unknown }).window).toMatchObject({ outcomes: { answered: 1 }, sums: { humanKept: 2, humanChanged: 1 } });
+  });
+
   it('keeps a window that failed to send and adds it to the next one', async () => {
     const s = server();
     const c = new PolicyClient({ feature: 'chat', url: 'http://x', fetchImpl: s.fetchImpl });
