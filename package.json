@@ -2,7 +2,7 @@
   "name": "ai-control-runtime-workspace",
   "version": "0.2.0",
   "private": true,
-  "description": "Source of @dqa-ai-solutions/ai-control-*: one place to switch AI features off, deny topics and tune settings, every change in a hash-chained admin ledger; a client every AI service embeds that polls the current policy bundle and keeps its last copy; a guard pipeline (input / tool / output) that enforces it; the governance an AI deployment owes: a register of AI systems, the versions that run, monitoring and alerts after deployment, incidents with evidence, drills, consumption limits, supply-chain checks. No project names, no project wording: those live in each project's configuration.",
+  "description": "Source of @dqa-ai-solutions/ai-control-*: one place to switch AI features off, deny topics and tune settings, every change in a hash-chained admin ledger; a client every AI service embeds that polls the current policy bundle and keeps its last copy; a guard pipeline (input / tool / output) that enforces it; the governance an AI deployment owes: a register of AI systems, the versions that run, monitoring and alerts after deployment, incidents with evidence, drills, consumption limits. No project names, no project wording: those live in each project's configuration.",
   "license": "Apache-2.0",
   "type": "module",
   "workspaces": [
@@ -10,7 +10,6 @@
     "control/server",
     "control/client",
     "control/guards",
-    "control/supply",
     "examples/*"
   ],
   "scripts": {

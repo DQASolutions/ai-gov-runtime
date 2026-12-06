@@ -65,17 +65,14 @@ describe('outcomes', () => {
 import { checkIncident, checkManifest, checkReport, checkSystem, mergeWindow, quantile, reviewDue, unapproved, LATENCY_BOUNDS_MS } from '../src/index.js';
 
 describe('governance shapes', () => {
-  const system = {
-    name: 'A', purpose: 'p', users: 'u', affected: 'a', riskLevel: 'high', oversight: 'o',
-    risks: [{ risk: 'r', mitigation: 'm' }], roles: { accountable: 'x', approveRelease: 'y', stop: 'z', readLogs: 'w' },
-    features: ['chat'], models: [{ id: 'm1', digest: 'd1' }], data: [], assessedOn: '2026-01-31', reviewEveryDays: 30,
-  };
-  it('a register entry needs its risks with mitigations, its roles and a known risk level', () => {
-    expect(checkSystem(system).ok).toBe(true);
-    expect(checkSystem({ ...system, risks: [] })).toMatchObject({ ok: false });
-    expect(checkSystem({ ...system, riskLevel: 'extreme' })).toMatchObject({ ok: false });
-    expect(checkSystem({ ...system, roles: { accountable: 'x' } })).toMatchObject({ ok: false });
+  const system = { name: 'A', features: ['chat'], assessedOn: '2026-01-31', reviewEveryDays: 30 };
+  it('an approval entry names its switches, a valid assessment day, and nothing the software does not use', () => {
+    expect(checkSystem(system)).toMatchObject({ ok: true, value: { name: 'A', features: ['chat'] } });
+    expect(checkSystem({ ...system, features: [] })).toMatchObject({ ok: false });
     expect(checkSystem({ ...system, assessedOn: '31/01/2026' })).toMatchObject({ ok: false });
+    expect(checkSystem({ ...system, approved: { release: '1', evaluation: 'run-7', modelDigests: [] } })).toMatchObject({ ok: true, value: { approved: { release: '1', evaluation: 'run-7' } } });
+    expect(checkSystem({ ...system, purpose: 'kept elsewhere' })).toMatchObject({ ok: true });
+    expect((checkSystem({ ...system, purpose: 'kept elsewhere' }) as { value: object }).value).not.toHaveProperty('purpose');
     expect(reviewDue(system)).toBe('2026-03-02');
   });
   it('what runs against what was approved', () => {

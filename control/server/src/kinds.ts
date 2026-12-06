@@ -178,7 +178,7 @@ export const SYSTEM_REMOVE = 'system.remove';
 
 export interface RegisteredSystem extends AiSystem { id: string; changedBy: { id: string; name: string } | null; changedAt: string | null }
 
-/** The inventory: one entry per AI system, each change a ledger line with a reason. Not served to the services. */
+/** Approved versions: one entry per AI system, each change a ledger line with a reason. Not served to the services. */
 export function registerKind(): PolicyKind<{ systems: RegisteredSystem[] }> {
   const strip = (s: RegisteredSystem): AiSystem => { const { id: _i, changedBy: _b, changedAt: _a, ...rest } = s; return rest; };
   return {

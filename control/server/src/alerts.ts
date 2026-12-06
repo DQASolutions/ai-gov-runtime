@@ -48,6 +48,8 @@ export interface AlertOptions {
   switchOffMs?: number;
   /** Hours after an incident is opened within which it must be reported, by severity (absent: no duty). */
   reportWithinHours?: Partial<Record<Severity, number>>;
+  /** Severity of a running version that is not the approved one (default warning). */
+  unapprovedSeverity?: AlertSeverity;
   /** A project's wording by message id; `{name}` is replaced by the param. Unlisted ids keep the English text. */
   messages?: Record<string, string>;
 }
@@ -120,7 +122,7 @@ export function evaluateAlerts(store: PolicyStore, monitor: Monitor | undefined,
       if (!s.features.includes(m.feature) || !clients.some((c) => c.feature === m.feature && c.instance === m.instance && c.fresh)) continue;
       const why = unapproved(m.manifest, s);
       if (why.length) {
-        say(`unapproved_version:${s.id}:${m.feature}:${m.instance}`, s.riskLevel === 'high' ? 'critical' : 'warning', 'unapproved_version',
+        say(`unapproved_version:${s.id}:${m.feature}:${m.instance}`, o.unapprovedSeverity ?? 'warning', 'unapproved_version',
           { system: s.name, feature: m.feature, instance: m.instance, why: why.join('; ') }, { feature: m.feature, since: m.since });
       }
     }

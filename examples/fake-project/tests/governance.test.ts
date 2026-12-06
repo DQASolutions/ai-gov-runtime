@@ -12,13 +12,9 @@ import { createPipeline, quotaGuard } from '@dqa-ai-solutions/ai-control-guards'
 
 const FEATURES = [{ key: 'all', label: 'All assistants' }, { key: 'helpdesk-bot', label: 'Helpdesk answers' }];
 const SYSTEM = {
-  name: 'Helpdesk assistant', purpose: 'Answers employees from the IT knowledge base', users: 'Employees', affected: 'Employees',
-  riskLevel: 'limited', oversight: 'Sources cited; stop switch; report-wrong button',
-  risks: [{ risk: 'Outdated instructions', mitigation: 'Knowledge base reviewed monthly' }],
-  roles: { accountable: 'IT director', approveRelease: 'Helpdesk lead', stop: 'Helpdesk on call', readLogs: 'Helpdesk lead' },
-  features: ['helpdesk-bot'], models: [{ id: 'open-model-7b', license: 'Apache-2.0', digest: 'sha256:good' }],
-  data: [{ source: 'IT knowledge base', provenance: 'Written by the helpdesk team' }],
-  approved: { release: '2.0.0', modelDigests: ['sha256:good'] }, assessedOn: '2026-11-01', reviewEveryDays: 365,
+  name: 'Helpdesk assistant', features: ['helpdesk-bot'],
+  approved: { release: '2.0.0', modelDigests: ['sha256:good'], evaluation: 'eval-2026-11-30' },
+  assessedOn: '2026-11-01', reviewEveryDays: 365, document: 'IT-RISK-2026-04',
 };
 
 let base = '', close = () => {};

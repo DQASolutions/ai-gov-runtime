@@ -25,18 +25,11 @@ const make = (dir = tmp()) => new PolicyStore(new Ledger(dir), [
 ]);
 const SYSTEM = {
   name: 'Help assistant',
-  purpose: 'Answers staff questions from the published handbook',
-  users: 'Staff', affected: 'Staff and the customers they serve',
-  riskLevel: 'limited',
-  risks: [{ risk: 'Wrong answer taken as policy', mitigation: 'Every answer cites its source; a report-wrong button' }],
-  oversight: 'Answers cite sources; the stop switch; logs read only with a reason',
-  roles: { accountable: 'Head of support', approveRelease: 'AI lead', stop: 'AI operations', readLogs: 'AI operations' },
   features: ['chat'],
-  models: [{ id: 'some-model', digest: 'sha256:aaa', license: 'Apache-2.0', provider: 'Example Lab' }],
-  data: [{ source: 'Handbook', provenance: 'Published by the policy office' }],
-  approved: { release: '1.4.0', modelDigests: ['sha256:aaa'] },
+  approved: { release: '1.4.0', modelDigests: ['sha256:aaa'], evaluation: 'run-42' },
   assessedOn: '2026-06-01',
   reviewEveryDays: 365,
+  document: 'RISK-2026-07',
 };
 const h = (m: Record<string, string>) => (n: string) => m[n];
 const hist = (ms: number) => LATENCY_BOUNDS_MS.map((b, i) => (i === LATENCY_BOUNDS_MS.findIndex((x) => ms <= x) ? 1 : 0)).concat(ms > LATENCY_BOUNDS_MS.at(-1)! ? 1 : 0);
@@ -46,10 +39,10 @@ describe('register and incidents', () => {
   it('keeps the register in the ledger, out of what the services get', () => {
     const s = make();
     expect(s.change('register', 'help', SYSTEM, 'first assessment', who).ok).toBe(true);
-    expect((s.bundle().policies['register'] as { systems: RegisteredSystem[] }).systems[0]).toMatchObject({ id: 'help', riskLevel: 'limited', changedBy: who });
+    expect((s.bundle().policies['register'] as { systems: RegisteredSystem[] }).systems[0]).toMatchObject({ id: 'help', approved: { evaluation: 'run-42' }, changedBy: who });
     expect(s.servedBundle().policies).not.toHaveProperty('register');
     expect(s.servedBundle().policies).toHaveProperty('switches');
-    const r = s.change('register', 'help', { ...SYSTEM, risks: [] }, 'drop the risks', who);
+    const r = s.change('register', 'help', { ...SYSTEM, features: [] }, 'drop the switches', who);
     expect(r).toMatchObject({ ok: false, code: 'invalid' });
     expect(s.change('register', 'help', SYSTEM, 'same again', who)).toMatchObject({ ok: false, code: 'unchanged' });
   });

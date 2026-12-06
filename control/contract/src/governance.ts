@@ -1,7 +1,8 @@
-// Governance shapes: what an AI service says it runs and how its turns went, the register of AI systems, incidents.
+// Governance shapes: what an AI service says it runs and how its turns went, the approved versions, incidents.
 // Pure: no Node builtin, no I/O. The control families follow the common AI governance frameworks (ISO/IEC 42001 Annex A,
-// NIST AI RMF, EU AI Act Art. 9–15, 72–73, OWASP LLM Top 10): an inventory with risks, owners and oversight; the version
-// that runs, traceable to an approved one; monitoring after deployment with alerts; incident records with evidence.
+// NIST AI RMF, EU AI Act Art. 11–15, 72–73, OWASP LLM Top 10) — only what an administrator acts on while the system
+// runs and the software can enforce: the version that runs, traceable to an approved one; monitoring after deployment
+// with alerts; incident records with evidence. Assessments, roles and test sets are documents, not kept here.
 import type { Actor, Checked } from './index.js';
 
 const bad = (error: string): { ok: false; error: string } => ({ ok: false, error });
@@ -152,100 +153,64 @@ export function quantile(h: readonly number[], q: number): number | null {
   return Infinity;
 }
 
-// ── register: the inventory of AI systems ────────────────────────────────────────────────────────────────────────────
+// ── register: which AI systems run, and which version of each is approved ─────────────────────────────────────────────
 
-export const RISK_LEVELS = ['minimal', 'limited', 'high'] as const;
-export type RiskLevel = (typeof RISK_LEVELS)[number];
-
-export interface RiskLine { risk: string; mitigation: string }
-export interface DataSource { source: string; provenance: string }
-
-/** One AI system: what it is for, who answers for it, what can go wrong, how people oversee it, what it is made of.
- *  `features` are the switch keys that stop it; `approved` is what the running manifest must match. */
+/** One AI system as far as the software acts on it: the switches that stop it, the version approved to run (and the
+ *  evaluation run that approved it), when its risk and impact assessment was made and how often it is reviewed.
+ *  The assessment itself (purpose, risks, roles, data) is a document, named by `document`; the software does not
+ *  read it, so it does not keep it. */
 export interface AiSystem {
   name: string;
-  purpose: string;
-  /** Who uses it and who is affected by what it says or does. */
-  users: string;
-  affected: string;
-  riskLevel: RiskLevel;
-  risks: RiskLine[];
-  /** How a person oversees it: review, the stop switch, who may read its logs. */
-  oversight: string;
-  /** Roles, by duty: accountable, approves a release, may stop it, may read its logs. Names of roles, not people. */
-  roles: { accountable: string; approveRelease: string; stop: string; readLogs: string };
   features: string[];
-  models: ModelRef[];
-  data: DataSource[];
-  /** What must run: a release, model digests. Absent: nothing compared. */
-  approved?: { release?: string; modelDigests?: string[] };
+  /** What must run: a release, model digests, and the evaluation run that passed for them. Absent: nothing compared. */
+  approved?: { release?: string; modelDigests?: string[]; evaluation?: string };
   /** Day of the last risk and impact assessment (YYYY-MM-DD) and how often it is reviewed. */
   assessedOn: string;
   reviewEveryDays: number;
+  /** Where the assessment is: a document number, a link. */
+  document?: string;
 }
 
 export const SYSTEM_ID = /^[a-z0-9][a-z0-9-]{0,39}$/;
-export const SYSTEM_LIMITS = { text: 2000, short: 200, risks: 30, features: 20, models: 10, data: 30, digests: 10 } as const;
+export const SYSTEM_LIMITS = { text: 2000, short: 200, features: 20, digests: 10 } as const;
 
-/** A register entry as typed by an administrator: required fields present, trimmed, within the limits. */
+/** A register entry as typed by an administrator: trimmed, within the limits. */
 export function checkSystem(v: unknown): Checked<AiSystem> {
-  if (!isObj(v)) return bad('system: an object');
+  if (!isObj(v)) return bad('system: { name, features, approved?, assessedOn, reviewEveryDays, document? }');
   const L = SYSTEM_LIMITS;
-  const text = (k: string, max: number = L.text): string | { error: string } => {
-    const x = v[k];
-    return str(x) && x.trim() && len(x.trim()) <= max ? x.trim() : { error: `${k}: 1–${max} characters` };
-  };
-  const out: Record<string, unknown> = {};
-  for (const k of ['purpose', 'users', 'affected', 'oversight']) { const t = text(k); if (!str(t)) return bad(t.error); out[k] = t; }
-  const name = text('name', L.short); if (!str(name)) return bad(name.error); out['name'] = name;
-  if (!RISK_LEVELS.includes(v['riskLevel'] as RiskLevel)) return bad(`riskLevel: one of ${RISK_LEVELS.join(', ')}`);
-  out['riskLevel'] = v['riskLevel'];
-  const list = <T>(k: string, max: number, item: (x: unknown) => T | null, what: string): T[] | { error: string } => {
-    const x = v[k] ?? [];
-    if (!Array.isArray(x) || x.length > max) return { error: `${k}: at most ${max}` };
-    const items = x.map(item);
-    return items.every((i) => i !== null) ? items as T[] : { error: `${k}: each ${what}` };
-  };
-  const pair = (a: string, b: string) => (x: unknown) => isObj(x) && str(x[a]) && x[a].trim() && len(x[a]) <= L.text && str(x[b]) && x[b].trim() && len(x[b]) <= L.text
-    ? { [a]: x[a].trim(), [b]: x[b].trim() } : null;
-  const risks = list('risks', L.risks, pair('risk', 'mitigation'), '{ risk, mitigation }');
-  if (!Array.isArray(risks)) return bad(risks.error);
-  if (!risks.length) return bad('risks: at least one, with its mitigation');
-  out['risks'] = risks;
-  const data = list('data', L.data, pair('source', 'provenance'), '{ source, provenance }');
-  if (!Array.isArray(data)) return bad(data.error); out['data'] = data;
-  const features = list('features', L.features, (x) => (str(x) && /^[a-z0-9-]{1,40}$/.test(x) ? x : null), 'switch key');
-  if (!Array.isArray(features)) return bad(features.error); out['features'] = features;
-  const models = list('models', L.models, (x) => { const m = checkManifest({ models: [x] }); return m.ok ? m.value.models![0]! : null; }, '{ id, revision?, digest?, provider?, license? }');
-  if (!Array.isArray(models)) return bad(models.error); out['models'] = models;
-  const roles = v['roles'];
-  if (!isObj(roles)) return bad('roles: { accountable, approveRelease, stop, readLogs }');
-  const r: Record<string, string> = {};
-  for (const k of ['accountable', 'approveRelease', 'stop', 'readLogs']) {
-    const x = roles[k];
-    if (!str(x) || !x.trim() || len(x) > L.short) return bad(`roles.${k}: 1–${L.short} characters`);
-    r[k] = x.trim();
-  }
-  out['roles'] = r;
+  const short = (x: unknown) => str(x) && x.trim() !== '' && len(x.trim()) <= L.short;
+  if (!short(v['name'])) return bad(`name: 1–${L.short} characters`);
+  const out: AiSystem = { name: (v['name'] as string).trim(), features: [], assessedOn: '', reviewEveryDays: 365 };
+  const f = v['features'] ?? [];
+  if (!Array.isArray(f) || !f.length || f.length > L.features || !f.every((x) => str(x) && /^[a-z0-9-]{1,40}$/.test(x))) return bad(`features: 1–${L.features} switch keys`);
+  out.features = [...new Set(f as string[])];
   if (v['approved'] !== undefined) {
     const a = v['approved'];
-    if (!isObj(a)) return bad('approved: { release?, modelDigests? }');
-    const ap: { release?: string; modelDigests?: string[] } = {};
-    if (a['release'] !== undefined) { if (!str(a['release']) || !a['release'].trim() || len(a['release']) > L.short) return bad('approved.release: 1–200 characters'); ap.release = a['release'].trim(); }
+    if (!isObj(a)) return bad('approved: { release?, modelDigests?, evaluation? }');
+    const ap: NonNullable<AiSystem['approved']> = {};
+    for (const k of ['release', 'evaluation'] as const) {
+      if (a[k] === undefined || a[k] === '') continue;
+      if (!short(a[k])) return bad(`approved.${k}: 1–${L.short} characters`);
+      ap[k] = (a[k] as string).trim();
+    }
     if (a['modelDigests'] !== undefined) {
       const d = a['modelDigests'];
-      if (!Array.isArray(d) || d.length > L.digests || !d.every((x) => str(x) && x.trim() && len(x) <= L.short)) return bad(`approved.modelDigests: at most ${L.digests}`);
-      ap.modelDigests = d.map((x: string) => x.trim());
+      if (!Array.isArray(d) || d.length > L.digests || !d.every(short)) return bad(`approved.modelDigests: at most ${L.digests}`);
+      if (d.length) ap.modelDigests = d.map((x: string) => x.trim());
     }
-    out['approved'] = ap;
+    if (Object.keys(ap).length) out.approved = ap;
   }
   const on = v['assessedOn'];
   if (!str(on) || !/^\d{4}-\d{2}-\d{2}$/.test(on) || Number.isNaN(Date.parse(`${on}T00:00:00Z`))) return bad('assessedOn: YYYY-MM-DD');
-  out['assessedOn'] = on;
+  out.assessedOn = on;
   const every = v['reviewEveryDays'] ?? 365;
   if (typeof every !== 'number' || !Number.isInteger(every) || every < 1 || every > 1095) return bad('reviewEveryDays: 1–1095');
-  out['reviewEveryDays'] = every;
-  return { ok: true, value: out as unknown as AiSystem };
+  out.reviewEveryDays = every;
+  if (v['document'] !== undefined && v['document'] !== '') {
+    if (!str(v['document']) || !v['document'].trim() || len(v['document']) > L.text) return bad(`document: at most ${L.text} characters`);
+    out.document = v['document'].trim();
+  }
+  return { ok: true, value: out };
 }
 
 /** Day the next review is due (YYYY-MM-DD). */
