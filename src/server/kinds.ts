@@ -101,7 +101,8 @@ export function switchesKind(features: Feature[]): PolicyKind<{ features: Switch
 export interface SettingDef { label: string; default: number; min: number; max: number }
 export const SETTING_ACTION = 'setting.set';
 
-export function settingsKind(defs: Record<string, SettingDef>): PolicyKind<Record<string, SettingState>> {
+/** `unchanged`: a valid value equal to the one that holds — `refuse` it, or `record` it as a line with its reason (the project's call). */
+export function settingsKind(defs: Record<string, SettingDef>, o: { unchanged: 'refuse' | 'record' }): PolicyKind<Record<string, SettingState>> {
   for (const [k, d] of Object.entries(defs)) {
     if (!(d.min <= d.default && d.default <= d.max)) throw new Error(`settings: "${k}" default outside [min, max]`);
   }
@@ -122,7 +123,7 @@ export function settingsKind(defs: Record<string, SettingDef>): PolicyKind<Recor
       const v = typeof value === 'number' ? value : (value as { value?: unknown } | null)?.value;
       if (typeof v !== 'number' || !Number.isFinite(v) || v < d.min || v > d.max) return { error: 'invalid', id: 'setting_range', message: `value: a number in [${d.min}, ${d.max}]` };
       const cur = state[key]!.value;
-      if (cur === v) return { error: 'unchanged', id: 'setting_same', message: `already ${cur}` };
+      if (cur === v && o.unchanged === 'refuse') return { error: 'unchanged', id: 'setting_same', message: `already ${cur}` };
       return { action: SETTING_ACTION, target: key, before: { value: cur }, after: { value: v } };
     },
     keys: (s) => Object.keys(s),

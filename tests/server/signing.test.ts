@@ -18,7 +18,7 @@ afterEach(() => { for (const d of dirs.splice(0)) fs.rmSync(d, { recursive: true
 const who = { id: 'u1', name: 'Admin One' };
 const make = (dir = tmp()) => new PolicyStore(new Ledger(dir), [
   switchesKind([{ key: 'all', label: 'Everything' }, { key: 'chat', label: 'Chat' }]),
-  settingsKind({ perMinute: { label: 'Questions per minute', default: 30, min: 1, max: 600 } }),
+  settingsKind({ perMinute: { label: 'Questions per minute', default: 30, min: 1, max: 600 } }, { unchanged: 'refuse' }),
 ], { reason: { min: 5, max: 500 } });
 const ed = () => generateKeyPairSync('ed25519');
 const chatOn = (b: PolicyBundle | null) => (b?.policies.switches?.features.find((f) => f.key === 'chat')?.effectiveOn);

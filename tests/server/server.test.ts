@@ -21,7 +21,7 @@ const FEATURES = [
 ];
 const make = (dir = tmp()) => new PolicyStore(new Ledger(dir), [
   switchesKind(FEATURES),
-  settingsKind({ threshold: { label: 'Threshold', default: 0.9, min: 0, max: 1 } }),
+  settingsKind({ threshold: { label: 'Threshold', default: 0.9, min: 0, max: 1 } }, { unchanged: 'refuse' }),
   deniedTopicsKind({ limits: { maxTopics: 2, name: 100, definition: 1000, examples: 5, example: 1000 }, unchanged: 'refuse' }),
 ], {
   reason: { min: 5, max: 500 },
@@ -91,7 +91,7 @@ describe('settings', () => {
     expect(s.change('settings', 'threshold', 1.5, 'too high', who)).toMatchObject({ ok: false, code: 'invalid' });
     expect(s.change('settings', 'threshold', { value: 0.8 }, 'lower it', who).ok).toBe(true);
     expect((s.bundle().policies.settings as Record<string, { value: number }>)['threshold']!.value).toBe(0.8);
-    expect(() => settingsKind({ x: { label: 'x', default: 2, min: 0, max: 1 } })).toThrow();
+    expect(() => settingsKind({ x: { label: 'x', default: 2, min: 0, max: 1 } }, { unchanged: 'refuse' })).toThrow();
   });
 });
 

@@ -35,7 +35,7 @@ decision / enforcement points with bundle polling and status reporting in the ma
 import { Ledger, PolicyStore, switchesKind, settingsKind, deniedTopicsKind, createControlServer } from '@dqa-ai-solutions/ai-gov-runtime/server';
 // every limit and every word is the project's: the runtime holds none of its own
 const store = new PolicyStore(new Ledger('data'),
-  [switchesKind(features), settingsKind(settings), deniedTopicsKind({ limits: { maxTopics: 30, name: 100, definition: 1000, examples: 5, example: 1000 }, unchanged: 'refuse' })],
+  [switchesKind(features), settingsKind(settings, { unchanged: 'refuse' }), deniedTopicsKind({ limits: { maxTopics: 30, name: 100, definition: 1000, examples: 5, example: 1000 }, unchanged: 'refuse' })],
   { reason: { min: 5, max: 500 }, messages: yourWording });
 createControlServer({ store, readTokens, writeTokens }).listen(8796);
 
@@ -109,7 +109,7 @@ itself, the decision to accept a risk, the report to an authority — the packag
 // admin service
 import { Monitor, registerKind, incidentsKind, AlertWatch, evaluateAlerts } from '@dqa-ai-solutions/ai-gov-runtime/server';
 const monitor = new Monitor('data');
-const store = new PolicyStore(new Ledger('data'), [switchesKind(features), settingsKind(settings), deniedTopicsKind(), registerKind(), incidentsKind()]);
+const store = new PolicyStore(new Ledger('data'), [switchesKind(features), settingsKind(settings, { unchanged: 'refuse' }), deniedTopicsKind({ limits, unchanged: 'refuse' }), registerKind(), incidentsKind()]);
 const alerts = { rules: yourRules, reportWithinHours: { serious: 72 }, messages: yourWording };
 createControlServer({ store, monitor, alerts, readTokens, writeTokens }).listen(8796);
 new AlertWatch(() => evaluateAlerts(store, monitor, alerts), (began) => yourNotify(began)).start();
