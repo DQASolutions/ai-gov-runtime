@@ -7,15 +7,15 @@ import type { Entry, Ledger } from './ledger.js';
 import { isKindError } from './kinds.js';
 import type { PolicyKind } from './kinds.js';
 
-export const REASON_MIN = 5;
-export const REASON_MAX = 500;
+/** How long the reason a person gives must be — the project's to set (characters, after trimming). */
+export interface ReasonLimits { min: number; max: number }
 
 export type Failure = { ok: false; code: 'unknown_kind' | 'unknown_key' | 'invalid' | 'unchanged' | 'ledger_broken'; id: string; message: string };
 export type Changed = { ok: true; entries: Entry[]; bundle: PolicyBundle };
 
-export function cleanReason(reason: unknown): string | null {
+export function cleanReason(reason: unknown, L: ReasonLimits): string | null {
   const r = typeof reason === 'string' ? reason.trim() : '';
-  return [...r].length < REASON_MIN || [...r].length > REASON_MAX ? null : r;
+  return [...r].length < L.min || [...r].length > L.max ? null : r;
 }
 
 export function cleanActor(actor: unknown): Actor | null {
@@ -33,6 +33,8 @@ export interface AuditAction {
 }
 
 export interface StoreOptions {
+  /** Every change carries a reason within these limits. Required: the runtime keeps no length of its own. */
+  reason: ReasonLimits;
   /** Audit-only acts by route name (`POST /v1/audit/:name`). */
   audit?: Record<string, AuditAction>;
   /** A project's own wording, by message id (`reason`, `actor`, `ledger_broken`, `unknown_kind`, `already_on`,
@@ -63,7 +65,7 @@ export class PolicyStore {
   /** Per client: when it was first heard holding each version (newest last, at most 50) — how fast a change spreads. */
   private readonly reached = new Map<string, { ledgerId: string; seq: number; at: string }[]>();
 
-  constructor(readonly ledger: Ledger, readonly kinds: PolicyKind<any>[], readonly o: StoreOptions = {}) {
+  constructor(readonly ledger: Ledger, readonly kinds: PolicyKind<any>[], readonly o: StoreOptions) {
     const names = new Set<string>();
     for (const k of kinds) {
       if (names.has(k.name)) throw new Error(`policy kind "${k.name}" twice`);
@@ -101,8 +103,8 @@ export class PolicyStore {
 
   private guard(reason: unknown, actor: unknown): Failure | { reason: string; actor: Actor } {
     if (!this.ledger.intact) return this.fail('ledger_broken', 'ledger_broken', 'admin ledger is broken — nothing more is written');
-    const r = cleanReason(reason);
-    if (!r) return this.fail('invalid', 'reason', `reason: ${REASON_MIN}–${REASON_MAX} characters`);
+    const r = cleanReason(reason, this.o.reason);
+    if (!r) return this.fail('invalid', 'reason', `reason: ${this.o.reason.min}–${this.o.reason.max} characters`);
     const a = cleanActor(actor);
     if (!a) return this.fail('invalid', 'actor', 'actor: { id, name } of the person acting');
     return { reason: r, actor: a };

@@ -22,8 +22,9 @@ const FEATURES = [
 const make = (dir = tmp()) => new PolicyStore(new Ledger(dir), [
   switchesKind(FEATURES),
   settingsKind({ threshold: { label: 'Threshold', default: 0.9, min: 0, max: 1 } }),
-  deniedTopicsKind({ maxTopics: 2 }),
+  deniedTopicsKind({ limits: { maxTopics: 2, name: 100, definition: 1000, examples: 5, example: 1000 } }),
 ], {
+  reason: { min: 5, max: 500 },
   audit: { 'conversation-read': { action: 'conversation.read', read: (b) => (typeof b['target'] === 'string' && typeof b['reveal'] === 'boolean' ? { target: b['target'], after: { reveal: b['reveal'] } } : { error: 'target, reveal' }) } },
 });
 const sw = (s: PolicyStore, k: string) => (s.bundle().policies.switches as { features: SwitchState[] }).features.find((f) => f.key === k)!;
@@ -217,7 +218,7 @@ describe('http', () => {
 
 describe('project wording', () => {
   it('words failures the project\'s way by message id, English otherwise', () => {
-    const s = new PolicyStore(new Ledger(tmp()), [switchesKind(FEATURES)], { messages: { reason: 'R!', already_off: 'OFF!' } });
+    const s = new PolicyStore(new Ledger(tmp()), [switchesKind(FEATURES)], { reason: { min: 5, max: 500 }, messages: { reason: 'R!', already_off: 'OFF!' } });
     expect(s.change('switches', 'chat', false, 'no', who)).toMatchObject({ code: 'invalid', id: 'reason', message: 'R!' });
     s.change('switches', 'chat', false, 'incident 7', who);
     expect(s.change('switches', 'chat', false, 'incident 7', who)).toMatchObject({ code: 'unchanged', id: 'already_off', message: 'OFF!' });

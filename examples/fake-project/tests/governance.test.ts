@@ -24,7 +24,7 @@ const get = async (p: string) => (await fetch(base + p, { headers: { authorizati
 const post = (p: string, body: unknown) => fetch(base + p, { method: 'POST', headers: { authorization: 'Bearer admin-token', 'content-type': 'application/json' }, body: JSON.stringify(body) });
 
 beforeAll(async () => {
-  const store = new PolicyStore(new Ledger(dir), [switchesKind(FEATURES), settingsKind({ perPersonPerHour: { label: 'Questions a person may ask an hour', default: 2, min: 1, max: 100 } }), registerKind(), incidentsKind()]);
+  const store = new PolicyStore(new Ledger(dir), [switchesKind(FEATURES), settingsKind({ perPersonPerHour: { label: 'Questions a person may ask an hour', default: 2, min: 1, max: 100 } }), registerKind(), incidentsKind()], { reason: { min: 5, max: 500 } });
   const srv = createControlServer({ store, monitor: new Monitor(dir), readTokens: ['bot-token'], writeTokens: ['admin-token'], log: () => {}, alerts: { reportWithinHours: { serious: 72 } } });
   await new Promise<void>((ok) => srv.listen(0, '127.0.0.1', ok));
   base = `http://127.0.0.1:${(srv.address() as AddressInfo).port}`;

@@ -38,18 +38,21 @@ export interface SettingState {
 }
 
 /** A topic the assistant must not answer, even when its sources hold the answer. Shaped like the common vendor model:
- *  a name, a definition of what it covers, a few sample questions. */
+ *  a name, a definition of what it covers (the definition decides), and optional sample questions on both sides of the
+ *  line — `examples` the topic covers, `counterExamples` it does not. How a model is asked about them is the project's. */
 export interface DeniedTopic {
   id: string;
   name: string;
   definition: string;
   examples: string[];
+  counterExamples: string[];
   enabled: boolean;
   changedBy?: Actor | null;
   changedAt?: string | null;
 }
 
-export const TOPIC_LIMITS = { maxTopics: 30, name: 100, definition: 1000, examples: 5, example: 1000 } as const;
+/** Limits of a denied topic — the project's to set; the runtime holds none of its own. */
+export interface TopicLimits { maxTopics: number; name: number; definition: number; examples: number; example: number }
 export const TOPIC_ID = /^[a-z0-9][a-z0-9-]{0,39}$/;
 
 export interface Policies {
@@ -134,22 +137,35 @@ const str = (v: unknown): v is string => typeof v === 'string';
 const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
 
 /** A denied topic as typed by an administrator: trimmed, within the limits. `id` comes from the caller. */
-export function checkTopic(id: string, v: unknown): Checked<DeniedTopic> {
+export function checkTopic(id: string, v: unknown, L: TopicLimits): Checked<DeniedTopic> {
   if (!TOPIC_ID.test(id)) return bad('topic id: lowercase letters, digits, dashes, at most 40');
-  if (!isObj(v)) return bad('topic: { name, definition, examples[], enabled }');
+  if (!isObj(v)) return bad('topic: { name, definition, examples[], counterExamples[], enabled }');
   const name = str(v['name']) ? v['name'].trim() : '';
   const definition = str(v['definition']) ? v['definition'].trim() : '';
-  const raw = v['examples'] ?? [];
-  if (!Array.isArray(raw) || !raw.every(str)) return bad('examples: a list of sample questions');
-  const examples = raw.map((x) => x.trim()).filter(Boolean);
-  const L = TOPIC_LIMITS;
   if (!name || [...name].length > L.name) return bad(`name: 1–${L.name} characters`);
   if (!definition || [...definition].length > L.definition) return bad(`definition: 1–${L.definition} characters`);
-  if (examples.length > L.examples) return bad(`examples: at most ${L.examples}`);
-  if (examples.some((x) => [...x].length > L.example)) return bad(`each example: at most ${L.example} characters`);
+  const list = (key: 'examples' | 'counterExamples'): Checked<string[]> => {
+    const raw = v[key] ?? [];
+    if (!Array.isArray(raw) || !raw.every(str)) return bad(`${key}: a list of sample questions`);
+    const out = raw.map((x) => x.trim()).filter(Boolean);
+    if (out.length > L.examples) return bad(`${key}: at most ${L.examples}`);
+    if (out.some((x) => [...x].length > L.example)) return bad(`each of ${key}: at most ${L.example} characters`);
+    return { ok: true, value: out };
+  };
+  const examples = list('examples');
+  if (!examples.ok) return examples;
+  const counterExamples = list('counterExamples');
+  if (!counterExamples.ok) return counterExamples;
   const enabled = v['enabled'] === undefined ? true : v['enabled'];
   if (typeof enabled !== 'boolean') return bad('enabled: true/false');
-  return { ok: true, value: { id, name, definition, examples, enabled } };
+  return { ok: true, value: { id, name, definition, examples: examples.value, counterExamples: counterExamples.value, enabled } };
+}
+
+const strList = (v: unknown): v is string[] => Array.isArray(v) && v.every(str);
+function topicShape(t: unknown): t is DeniedTopic {
+  return isObj(t) && str(t['id']) && TOPIC_ID.test(t['id']) && str(t['name']) && !!t['name'].trim() && str(t['definition'])
+    && !!t['definition'].trim() && strList(t['examples']) && (t['counterExamples'] === undefined || strList(t['counterExamples']))
+    && typeof t['enabled'] === 'boolean';
 }
 
 function checkSwitch(v: unknown): v is SwitchState {
@@ -193,9 +209,10 @@ export function parseBundle(input: unknown): Checked<PolicyBundle> {
   const dt = policies.deniedTopics;
   if (dt !== undefined) {
     if (!isObj(dt) || !Array.isArray(dt.topics)) return bad('deniedTopics: malformed');
+    // the shape only — lengths are the admin service's limits, checked when a topic is written
     for (const t of dt.topics) {
-      const c = checkTopic(isObj(t) && str(t['id']) ? t['id'] : '', t);
-      if (!c.ok) return bad(`deniedTopics: ${c.error}`);
+      if (!topicShape(t)) return bad('deniedTopics: malformed topic');
+      if (t.counterExamples === undefined) t.counterExamples = [];
     }
   }
   return { ok: true, value: { schema, ledgerId, seq, head, at, ...(issuedAt !== undefined ? { issuedAt } : {}), policies, ...(signature ? { signature } : {}) } };

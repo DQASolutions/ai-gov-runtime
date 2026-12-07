@@ -1,7 +1,7 @@
 // Policy kinds: each one folds its own ledger lines into its part of the bundle, and turns an administrator's request
 // into one ledger line (or says why not). Three stock kinds; a project adds its own by implementing PolicyKind.
-import { checkIncident, checkSystem, checkTopic, INCIDENT_ID, SYSTEM_ID, TOPIC_LIMITS } from '../contract/index.js';
-import type { AiSystem, DeniedTopic, IncidentState, SettingState, SwitchState } from '../contract/index.js';
+import { checkIncident, checkSystem, checkTopic, INCIDENT_ID, SYSTEM_ID } from '../contract/index.js';
+import type { AiSystem, DeniedTopic, IncidentState, SettingState, SwitchState, TopicLimits } from '../contract/index.js';
 import { canonical } from './ledger.js';
 import type { Entry } from './ledger.js';
 
@@ -136,9 +136,11 @@ export const TOPIC_SET = 'topic.set';
 export const TOPIC_REMOVE = 'topic.remove';
 
 /** Topics in the order they were first added; `value: null` removes one. */
-export function deniedTopicsKind(o: { maxTopics?: number } = {}): PolicyKind<{ topics: DeniedTopic[] }> {
-  const max = Math.min(o.maxTopics ?? TOPIC_LIMITS.maxTopics, TOPIC_LIMITS.maxTopics);
-  const strip = (t: DeniedTopic) => ({ name: t.name, definition: t.definition, examples: t.examples, enabled: t.enabled });
+export function deniedTopicsKind(o: { limits: TopicLimits }): PolicyKind<{ topics: DeniedTopic[] }> {
+  const L = o.limits;
+  const max = L.maxTopics;
+  // a topic written before `counterExamples` existed reads as having none
+  const strip = (t: DeniedTopic) => ({ name: t.name, definition: t.definition, examples: t.examples, counterExamples: t.counterExamples ?? [], enabled: t.enabled });
   return {
     name: 'deniedTopics',
     actions: [TOPIC_SET, TOPIC_REMOVE],
@@ -148,7 +150,7 @@ export function deniedTopicsKind(o: { maxTopics?: number } = {}): PolicyKind<{ t
         if (e.action === TOPIC_REMOVE) m.delete(e.target);
         else if (e.action === TOPIC_SET) {
           // Map keeps the first insertion's place: an edited topic stays where it was
-          m.set(e.target, { id: e.target, ...(e.after as Omit<DeniedTopic, 'id'>), changedBy: e.actor, changedAt: e.at });
+          m.set(e.target, { id: e.target, ...({ counterExamples: [] as string[] }), ...(e.after as Omit<DeniedTopic, 'id'>), changedBy: e.actor, changedAt: e.at });
         }
       }
       return { topics: [...m.values()] };
@@ -159,7 +161,7 @@ export function deniedTopicsKind(o: { maxTopics?: number } = {}): PolicyKind<{ t
         if (!cur) return { error: 'unknown_key', id: 'unknown_topic', message: `no topic "${key}"` };
         return { action: TOPIC_REMOVE, target: key, before: strip(cur), after: null };
       }
-      const c = checkTopic(key, value);
+      const c = checkTopic(key, value, L);
       if (!c.ok) return { error: 'invalid', id: 'topic_invalid', message: c.error };
       const next = strip(c.value);
       if (cur && canonical(strip(cur)) === canonical(next)) return { error: 'unchanged', id: 'topic_same', message: 'topic is already so' };

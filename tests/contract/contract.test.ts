@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { blockedOutcome, checkTopic, isBlocked, parseBundle, SCHEMA, TOPIC_LIMITS } from '../../src/contract/index.js';
+import { blockedOutcome, checkTopic, isBlocked, parseBundle, SCHEMA } from '../../src/contract/index.js';
 
 const sw = (key: string, effectiveOn = true) => ({ key, label: key, on: effectiveOn, effectiveOn, blockedBy: [], reason: null, changedBy: null, changedAt: null });
 
@@ -44,18 +44,25 @@ describe('parseBundle', () => {
 });
 
 describe('checkTopic', () => {
+  const L = { maxTopics: 30, name: 100, definition: 1000, examples: 5, example: 1000 };
   const ok = { name: 'Salaries', definition: 'Questions about pay of named staff', examples: ['How much does Ann earn?'] };
   it('trims and defaults enabled', () => {
-    expect(checkTopic('pay', { ...ok, name: '  Salaries ' })).toEqual({ ok: true, value: { id: 'pay', ...ok, enabled: true } });
+    expect(checkTopic('pay', { ...ok, name: '  Salaries ' }, L)).toEqual({ ok: true, value: { id: 'pay', ...ok, counterExamples: [], enabled: true } });
+  });
+  it('keeps questions the topic does not cover, within the same limits', () => {
+    const r = checkTopic('pay', { ...ok, counterExamples: [' What is the pay scale? '] }, L);
+    expect(r.ok && r.value.counterExamples).toEqual(['What is the pay scale?']);
+    expect(checkTopic('pay', { ...ok, counterExamples: Array(L.examples + 1).fill('q') }, L).ok).toBe(false);
+    expect(checkTopic('pay', { ...ok, name: 'x'.repeat(11) }, { ...L, name: 10 }).ok).toBe(false);
   });
   it.each([
     ['bad id', 'Pay!', ok],
     ['empty name', 'pay', { ...ok, name: ' ' }],
-    ['long name', 'pay', { ...ok, name: 'x'.repeat(TOPIC_LIMITS.name + 1) }],
-    ['too many examples', 'pay', { ...ok, examples: Array(TOPIC_LIMITS.examples + 1).fill('q') }],
+    ['long name', 'pay', { ...ok, name: 'x'.repeat(L.name + 1) }],
+    ['too many examples', 'pay', { ...ok, examples: Array(L.examples + 1).fill('q') }],
     ['example not text', 'pay', { ...ok, examples: [1] }],
     ['enabled not boolean', 'pay', { ...ok, enabled: 'yes' }],
-  ])('refuses %s', (_n, id, v) => { expect(checkTopic(id as string, v).ok).toBe(false); });
+  ])('refuses %s', (_n, id, v) => { expect(checkTopic(id as string, v, L).ok).toBe(false); });
 });
 
 describe('outcomes', () => {

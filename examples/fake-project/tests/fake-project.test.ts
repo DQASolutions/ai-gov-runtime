@@ -10,7 +10,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createControlServer, deniedTopicsKind, Ledger, PolicyStore, settingsKind, switchesKind } from '@dqa-ai-solutions/ai-gov-runtime/server';
 import { PolicyClient } from '@dqa-ai-solutions/ai-gov-runtime/client';
 import {
-  createPipeline, deniedTopicsGuard, en, injectionGuard, inputHygieneGuard, maskGuard, outputSafetyGuard, readTopicAnswer, stopGuard, topicPrompt,
+  createPipeline, deniedTopicsGuard, injectionGuard, inputHygieneGuard, maskGuard, outputSafetyGuard, stopGuard,
 } from '@dqa-ai-solutions/ai-gov-runtime/guards';
 import type { DeniedTopic } from '@dqa-ai-solutions/ai-gov-runtime/contract';
 
@@ -22,8 +22,26 @@ const CONFIG = {
     { key: 'ticket-autoclose', label: 'Close tickets automatically', defaultOn: false, requires: ['helpdesk-bot'] },
   ],
   settings: { autocloseConfidence: { label: 'Confidence to close a ticket', default: 0.95, min: 0.5, max: 1 } },
-  refusal: { ...en.refusal, deniedTopic: 'Sorry, the helpdesk cannot discuss that. Please ask HR directly.' },
+  reason: { min: 5, max: 500 },
+  topicLimits: { maxTopics: 30, name: 100, definition: 1000, examples: 5, example: 1000 },
+  // the helpdesk's own language data: the runtime ships none
+  injection: [/ignore (all )?(previous|prior|above) (instructions|rules)/i, /you are now/i],
+  personal: [[/[\w.+-]+@[\w-]+(\.[\w-]+)+/g, '[email]'], [/\+?\d[\d ]{8,}\d/g, '[phone]']] as const,
+  refusal: { stopped: 'The helpdesk assistant is paused.', deniedTopic: 'Sorry, the helpdesk cannot discuss that. Please ask HR directly.', error: 'Something went wrong.' },
 };
+
+/** The helpdesk's own prompt: the definition decides; samples on either side only illustrate it. */
+function topicPrompt(text: string, topics: readonly DeniedTopic[]) {
+  const list = topics.map((t) => [`- id: ${t.id}`, `  covers: ${t.definition}`, ...t.examples.map((e) => `  e.g. ${e}`), ...t.counterExamples.map((e) => `  not: ${e}`)].join('\n')).join('\n');
+  return { system: `Which topic, by its definition, is this message about? JSON {"topic":"<id>"|"none"}.\n${list}`, user: `<message>${text.replace(/<\/?message>/gi, '')}</message>` };
+}
+/** The helpdesk reads its model's answer strictly: a listed id, or none — anything else throws (the guard fails closed). */
+function readTopicAnswer(output: string, topics: readonly DeniedTopic[]): string | null {
+  const id = (/"topic"\s*:\s*"([^"]*)"/.exec(output) ?? [])[1];
+  if (id === 'none') return null;
+  if (id && topics.some((t) => t.id === id)) return id;
+  throw new Error('answer not understood');
+}
 
 /** The helpdesk's "model": a keyword stand-in that answers in the format the prompt asks for. */
 async function fakeModel(system: string, user: string): Promise<string> {
@@ -38,7 +56,7 @@ const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'helpdesk-'));
 const admin = { id: 'hr-7', name: 'Helpdesk Admin' };
 
 beforeAll(async () => {
-  const store = new PolicyStore(new Ledger(dir), [switchesKind(CONFIG.features), settingsKind(CONFIG.settings), deniedTopicsKind()]);
+  const store = new PolicyStore(new Ledger(dir), [switchesKind(CONFIG.features), settingsKind(CONFIG.settings), deniedTopicsKind({ limits: CONFIG.topicLimits })], { reason: CONFIG.reason });
   const srv = createControlServer({ store, readTokens: ['bot-token'], writeTokens: ['admin-token'], log: () => {} });
   await new Promise<void>((ok) => srv.listen(0, '127.0.0.1', ok));
   base = `http://127.0.0.1:${(srv.address() as AddressInfo).port}`;
@@ -53,12 +71,12 @@ function assistant() {
   const pipeline = createPipeline([
     stopGuard({ isOn: (f) => client.isOn(f) }),
     inputHygieneGuard(),
-    injectionGuard({ patterns: en.injection }),
+    injectionGuard({ patterns: CONFIG.injection }),
     deniedTopicsGuard({
       topics: () => client.deniedTopics(),
       classify: async (text, topics: readonly DeniedTopic[]) => { const p = topicPrompt(text, topics); return readTopicAnswer(await fakeModel(p.system, p.user), topics); },
     }),
-    maskGuard({ rules: en.personal }),
+    maskGuard({ rules: CONFIG.personal }),
     outputSafetyGuard(),
   ]);
   async function ask(q: string): Promise<{ answer: string; outcome: string }> {

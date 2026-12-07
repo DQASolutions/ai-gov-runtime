@@ -22,7 +22,7 @@ const make = (dir = tmp()) => new PolicyStore(new Ledger(dir), [
   settingsKind({ errorShare: { label: 'Error share', default: 0.2, min: 0, max: 1 } }),
   registerKind(),
   incidentsKind(),
-]);
+], { reason: { min: 5, max: 500 } });
 const SYSTEM = {
   name: 'Help assistant',
   features: ['chat'],

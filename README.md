@@ -23,7 +23,7 @@ npm install @dqa-ai-solutions/ai-gov-runtime
 | `@dqa-ai-solutions/ai-gov-runtime/contract` (also the root) | Shapes: the policy bundle, client status, turn outcomes. Pure: no Node built-in | Everywhere the others go |
 | `@dqa-ai-solutions/ai-gov-runtime/server` | Ledger, policy kinds (switches, settings, denied topics, or your own), the store, Node `http` routes | Your admin service |
 | `@dqa-ai-solutions/ai-gov-runtime/client` | Polls the bundle (default every 60 s), keeps the last good copy on disk, reports what it holds | Every AI service, and a relay if a zone cannot reach the admin service |
-| `@dqa-ai-solutions/ai-gov-runtime/guards` | Guard pipeline (input / tool / output) and stock guards (stop, denied topics, injection, masking, output safety, consumption limits), language packs (`vi`, `en`). Pure | Every AI service that answers |
+| `@dqa-ai-solutions/ai-gov-runtime/guards` | Guard pipeline (input / tool / output) and stock guards (stop, denied topics, injection, masking, output safety, consumption limits). It ships no language data and no prompt: patterns, masks, refusals and the classifier are yours. Pure | Every AI service that answers |
 
 Patterns it follows: externalized configuration (pull), control plane / data plane, policy administration /
 decision / enforcement points with bundle polling and status reporting in the manner of Open Policy Agent.
@@ -33,19 +33,22 @@ decision / enforcement points with bundle polling and status reporting in the ma
 ```ts
 // admin service
 import { Ledger, PolicyStore, switchesKind, settingsKind, deniedTopicsKind, createControlServer } from '@dqa-ai-solutions/ai-gov-runtime/server';
-const store = new PolicyStore(new Ledger('data'), [switchesKind(features), settingsKind(settings), deniedTopicsKind()]);
+// every limit and every word is the project's: the runtime holds none of its own
+const store = new PolicyStore(new Ledger('data'),
+  [switchesKind(features), settingsKind(settings), deniedTopicsKind({ limits: { maxTopics: 30, name: 100, definition: 1000, examples: 5, example: 1000 } })],
+  { reason: { min: 5, max: 500 }, messages: yourWording });
 createControlServer({ store, readTokens, writeTokens }).listen(8796);
 
 // each AI service
 import { PolicyClient } from '@dqa-ai-solutions/ai-gov-runtime/client';
-import { createPipeline, stopGuard, inputHygieneGuard, deniedTopicsGuard, outputSafetyGuard, topicPrompt, readTopicAnswer, vi } from '@dqa-ai-solutions/ai-gov-runtime/guards';
+import { createPipeline, stopGuard, inputHygieneGuard, injectionGuard, deniedTopicsGuard, outputSafetyGuard } from '@dqa-ai-solutions/ai-gov-runtime/guards';
 const policy = new PolicyClient({ feature: 'chat', url, token, cacheFile }).start();
 const guards = createPipeline([
   stopGuard({ isOn: (f) => policy.isOn(f) }),
   inputHygieneGuard(),
-  deniedTopicsGuard({ topics: () => policy.deniedTopics(), classify: async (text, topics) => {
-    const p = topicPrompt(text, topics); return readTopicAnswer(await yourModel(p.system, p.user), topics);
-  } }),
+  injectionGuard({ patterns: yourLanguage.injection, fold: yourLanguage.fold }),
+  // your prompt, your model, your reading of its answer: return a listed topic id or null; throw if unsure (fails closed)
+  deniedTopicsGuard({ topics: () => policy.deniedTopics(), classify: yourTopicClassifier }),
   outputSafetyGuard(),
 ]);
 const input = await guards.run('input', { text: question, feature: 'chat' });
