@@ -56,7 +56,7 @@ const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'helpdesk-'));
 const admin = { id: 'hr-7', name: 'Helpdesk Admin' };
 
 beforeAll(async () => {
-  const store = new PolicyStore(new Ledger(dir), [switchesKind(CONFIG.features), settingsKind(CONFIG.settings), deniedTopicsKind({ limits: CONFIG.topicLimits })], { reason: CONFIG.reason });
+  const store = new PolicyStore(new Ledger(dir), [switchesKind(CONFIG.features), settingsKind(CONFIG.settings), deniedTopicsKind({ limits: CONFIG.topicLimits, unchanged: 'refuse' })], { reason: CONFIG.reason });
   const srv = createControlServer({ store, readTokens: ['bot-token'], writeTokens: ['admin-token'], log: () => {} });
   await new Promise<void>((ok) => srv.listen(0, '127.0.0.1', ok));
   base = `http://127.0.0.1:${(srv.address() as AddressInfo).port}`;

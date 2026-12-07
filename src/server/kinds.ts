@@ -136,7 +136,9 @@ export const TOPIC_SET = 'topic.set';
 export const TOPIC_REMOVE = 'topic.remove';
 
 /** Topics in the order they were first added; `value: null` removes one. */
-export function deniedTopicsKind(o: { limits: TopicLimits }): PolicyKind<{ topics: DeniedTopic[] }> {
+/** `unchanged`: a valid edit that leaves the topic as it is — `refuse` it (nothing written), or `record` it as a line with its
+ *  reason. The project's call; required, the runtime picks no side. */
+export function deniedTopicsKind(o: { limits: TopicLimits; unchanged: 'refuse' | 'record' }): PolicyKind<{ topics: DeniedTopic[] }> {
   const L = o.limits;
   const max = L.maxTopics;
   // a topic written before `counterExamples` existed reads as having none
@@ -164,7 +166,7 @@ export function deniedTopicsKind(o: { limits: TopicLimits }): PolicyKind<{ topic
       const c = checkTopic(key, value, L);
       if (!c.ok) return { error: 'invalid', id: 'topic_invalid', message: c.error };
       const next = strip(c.value);
-      if (cur && canonical(strip(cur)) === canonical(next)) return { error: 'unchanged', id: 'topic_same', message: 'topic is already so' };
+      if (cur && o.unchanged === 'refuse' && canonical(strip(cur)) === canonical(next)) return { error: 'unchanged', id: 'topic_same', message: 'topic is already so' };
       if (!cur && state.topics.length >= max) return { error: 'invalid', id: 'topic_limit', message: `at most ${max} topics` };
       return { action: TOPIC_SET, target: key, before: cur ? strip(cur) : null, after: next };
     },

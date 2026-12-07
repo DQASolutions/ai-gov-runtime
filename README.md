@@ -35,7 +35,7 @@ decision / enforcement points with bundle polling and status reporting in the ma
 import { Ledger, PolicyStore, switchesKind, settingsKind, deniedTopicsKind, createControlServer } from '@dqa-ai-solutions/ai-gov-runtime/server';
 // every limit and every word is the project's: the runtime holds none of its own
 const store = new PolicyStore(new Ledger('data'),
-  [switchesKind(features), settingsKind(settings), deniedTopicsKind({ limits: { maxTopics: 30, name: 100, definition: 1000, examples: 5, example: 1000 } })],
+  [switchesKind(features), settingsKind(settings), deniedTopicsKind({ limits: { maxTopics: 30, name: 100, definition: 1000, examples: 5, example: 1000 }, unchanged: 'refuse' })],
   { reason: { min: 5, max: 500 }, messages: yourWording });
 createControlServer({ store, readTokens, writeTokens }).listen(8796);
 

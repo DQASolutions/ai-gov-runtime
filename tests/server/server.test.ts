@@ -22,7 +22,7 @@ const FEATURES = [
 const make = (dir = tmp()) => new PolicyStore(new Ledger(dir), [
   switchesKind(FEATURES),
   settingsKind({ threshold: { label: 'Threshold', default: 0.9, min: 0, max: 1 } }),
-  deniedTopicsKind({ limits: { maxTopics: 2, name: 100, definition: 1000, examples: 5, example: 1000 } }),
+  deniedTopicsKind({ limits: { maxTopics: 2, name: 100, definition: 1000, examples: 5, example: 1000 }, unchanged: 'refuse' }),
 ], {
   reason: { min: 5, max: 500 },
   audit: { 'conversation-read': { action: 'conversation.read', read: (b) => (typeof b['target'] === 'string' && typeof b['reveal'] === 'boolean' ? { target: b['target'], after: { reveal: b['reveal'] } } : { error: 'target, reveal' }) } },
@@ -96,6 +96,15 @@ describe('settings', () => {
 });
 
 describe('denied topics', () => {
+  it('records a valid edit that changes nothing, with its reason, when the project says so', () => {
+    const s = new PolicyStore(new Ledger(tmp()), [deniedTopicsKind({ limits: { maxTopics: 2, name: 100, definition: 1000, examples: 5, example: 1000 }, unchanged: 'record' })], { reason: { min: 5, max: 500 } });
+    expect(s.change('deniedTopics', 'pay', topic, 'privacy rule', who).ok).toBe(true);
+    const seq = s.bundle().seq;
+    expect(s.change('deniedTopics', 'pay', topic, 'checked again, keep as is', who).ok).toBe(true);
+    expect(s.bundle().seq).toBe(seq + 1);
+    expect(s.change('deniedTopics', 'pay', { ...topic, name: '' }, 'empty name', who)).toMatchObject({ ok: false, code: 'invalid' });
+  });
+
   it('adds, edits in place, disables, removes — and caps the count', () => {
     const s = make();
     expect(s.change('deniedTopics', 'pay', topic, 'privacy rule', who).ok).toBe(true);
