@@ -3,6 +3,11 @@
   "version": "0.2.0",
   "description": "The shapes every part agrees on: the policy bundle (switches, settings, denied topics), what a service reports back, the turn outcomes. Pure: no Node builtin, no I/O.",
   "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/DQASolutions/ai-gov-runtime.git",
+    "directory": "control/contract"
+  },
   "type": "module",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",

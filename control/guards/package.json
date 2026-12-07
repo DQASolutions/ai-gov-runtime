@@ -3,6 +3,11 @@
   "version": "0.2.0",
   "description": "The guard pipeline (input / tool / output) and the stock guards: emergency stop, denied topics (your model classifies), input hygiene, prompt-injection signals, personal-data masking, output safety. Language rules ship as data packs.",
   "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/DQASolutions/ai-gov-runtime.git",
+    "directory": "control/guards"
+  },
   "type": "module",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
