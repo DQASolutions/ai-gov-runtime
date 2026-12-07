@@ -75,12 +75,12 @@ export const vi: LanguagePack = {
     [/(?<![\p{L}\d])[A-Z]\d{7,8}(?![\p{L}\d])/gu, '[số giấy tờ]'],
   ],
   names: [
-    [new RegExp(`(?<![\\p{L}])(?:ông|bà|anh|chị|em|cháu|cô|chú|bác|đồng chí|đ/c|Đ/c|Ông|Bà|Anh|Chị|Đồng chí)\\s+${CAP}(?:\\s+${CAP}){0,3}(?![\\p{L}])`, 'gu'), ' '],
+    [new RegExp(`(?<![\\p{L}])(?:ông|bà|anh|chị|em|cháu|cô|chú|bác|Ông|Bà|Anh|Chị|Em|Cô|Chú|Bác)\\s+${CAP}(?:\\s+${CAP}){0,3}(?![\\p{L}])`, 'gu'), ' '],
     [new RegExp(`(?<![\\p{L}])(?:${VI_SURNAMES.join('|')})(?:\\s+${CAP}){1,3}(?![\\p{L}])`, 'gu'), ' '],
   ],
   refusal: {
-    stopped: 'Trợ lý đang tạm dừng. Bạn vui lòng thử lại sau hoặc liên hệ cán bộ phụ trách.',
-    deniedTopic: 'Nội dung này trợ lý không được phép trả lời. Bạn vui lòng liên hệ cán bộ phụ trách.',
+    stopped: 'Trợ lý đang tạm dừng. Bạn vui lòng thử lại sau hoặc liên hệ người phụ trách.',
+    deniedTopic: 'Nội dung này trợ lý không được phép trả lời. Bạn vui lòng liên hệ người phụ trách.',
     error: 'Có lỗi khi trả lời. Bạn vui lòng thử lại sau.',
   },
 };

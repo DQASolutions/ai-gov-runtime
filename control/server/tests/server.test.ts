@@ -184,21 +184,24 @@ describe('http', () => {
     expect((await call('/v1/policy/deniedTopics/pay', 'w', { value: { ...topic, definition: 'x'.repeat(70000) } })).status).toBe(413);
   });
 
-  it('keeps the older switches routes working on the same ledger', async () => {
+  it('switches and settings change through /v1/policy only; a writer sees who listens in `clients`', async () => {
     const { call, store } = await start();
-    const r = await call('/v1/switches/chat', 'w', { on: false, reason: 'incident 7', actor: who });
-    expect((await r.json()).snapshot.features.find((f: SwitchState) => f.key === 'chat').effectiveOn).toBe(false);
-    await call('/v1/settings/threshold', 'w', { value: 0.7, reason: 'tune it', actor: who });
-    await call('/v1/switches', 'r', undefined, { 'x-ai-feature': 'chat', 'x-ai-instance': 'web-1' });
-    const snap = await (await call('/v1/switches', 'w')).json();
-    expect(snap).toMatchObject({ seq: 2, settings: { threshold: { value: 0.7 } } });
-    expect(snap.listeners.find((l: { key: string }) => l.key === 'chat')).toMatchObject({ listening: true, instances: [{ instance: 'web-1' }] });
+    const r = await call('/v1/policy/switches/chat', 'w', { value: { on: false }, reason: 'incident 7', actor: who });
+    expect((await r.json()).bundle.policies.switches.features.find((f: SwitchState) => f.key === 'chat').effectiveOn).toBe(false);
+    await call('/v1/policy/settings/threshold', 'w', { value: { value: 0.7 }, reason: 'tune it', actor: who });
+    await call('/v1/policy', 'r', undefined, { 'x-ai-feature': 'chat', 'x-ai-instance': 'web-1' });
+    const b = await (await call('/v1/policy', 'w')).json();
+    expect(b).toMatchObject({ seq: 2, policies: { settings: { threshold: { value: 0.7 } } } });
+    expect(b.clients).toMatchObject([{ feature: 'chat', instance: 'web-1', fresh: true }]);
+    for (const old of ['/v1/switches', '/v1/switches/chat', '/v1/settings/threshold']) {
+      expect((await call(old, 'w', old === '/v1/switches' ? undefined : { on: true, value: 0.5, reason: 'old route', actor: who })).status).toBe(404);
+    }
     expect(store.bundle().seq).toBe(2);
   });
 
   it('rolls back, records audit acts, lists and verifies the ledger', async () => {
     const { call } = await start();
-    await call('/v1/switches/chat', 'w', { on: false, reason: 'incident 7', actor: who });
+    await call('/v1/policy/switches/chat', 'w', { value: { on: false }, reason: 'incident 7', actor: who });
     expect((await call('/v1/rollback', 'w', { toSeq: 0, reason: 'incident over', actor: who })).status).toBe(200);
     expect((await call('/v1/audit/conversation-read', 'w', { target: 'c1', reveal: true, reason: 'complaint 9', actor: who })).status).toBe(200);
     expect((await call('/v1/audit/conversation-read', 'w', { target: 'c1', reason: 'complaint 9', actor: who })).status).toBe(400);

@@ -117,10 +117,10 @@ describe('PolicyClient', () => {
     expect(c.policy<{ topics: unknown[] }>('deniedTopics')?.topics).toHaveLength(2);
   });
 
-  it('reads the older snapshot, a relay envelope, and a file', async () => {
+  it('reads a relay envelope and a file', async () => {
     const s = source();
     const c = new PolicyClient({ feature: 'chat', url: 'http://x', path: '/m/v1/relay', fetchImpl: s.fetchImpl });
-    s.next = { data: { ledgerId: 'L', seq: 7, features: [sw('all', true), sw('chat', false)] }, meta: {} };
+    s.next = { data: { schema: 1, ledgerId: 'L', seq: 7, policies: { switches: { features: [sw('all', true), sw('chat', false)] } } }, meta: {} };
     await c.refresh();
     expect(c.state()).toMatchObject({ on: false, seq: 7 });
     const file = path.join(tmp(), 'b.json');

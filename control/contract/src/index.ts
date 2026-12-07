@@ -121,8 +121,7 @@ function checkSwitch(v: unknown): v is SwitchState {
 }
 
 /**
- * Read a bundle from what a source returned: the bundle itself, the bundle wrapped as `{ data }` (a relay's envelope),
- * or the older switches-only snapshot `{ ledgerId?, seq, features, settings? }` (servers before the bundle).
+ * Read a bundle from what a source returned: the bundle itself, or the bundle wrapped as `{ data }` (a relay's envelope).
  * Anything else, or a schema newer than {@link SCHEMA}, is refused with the reason — a client keeps what it holds.
  */
 export function parseBundle(input: unknown): Checked<PolicyBundle> {
@@ -135,17 +134,11 @@ export function parseBundle(input: unknown): Checked<PolicyBundle> {
   const ledgerId = str(v['ledgerId']) ? v['ledgerId'] : '';
   const head = str(v['head']) ? v['head'] : '';
   const at = str(v['at']) ? v['at'] : '';
-  let policies: Policies;
-  let schema = SCHEMA;
-  if (isObj(v['policies'])) {
-    schema = typeof v['schema'] === 'number' ? v['schema'] : NaN;
-    if (!Number.isInteger(schema) || schema < 1) return bad('schema: missing');
-    if (schema > SCHEMA) return bad(`schema ${schema} is newer than this client understands (${SCHEMA})`);
-    policies = v['policies'] as Policies;
-  } else if (Array.isArray(v['features'])) {
-    policies = { switches: { features: v['features'] as SwitchState[] } };
-    if (isObj(v['settings'])) policies.settings = v['settings'] as Record<string, SettingState>;
-  } else return bad('neither a policy bundle nor a switches snapshot');
+  if (!isObj(v['policies'])) return bad('not a policy bundle');
+  const schema = typeof v['schema'] === 'number' ? v['schema'] : NaN;
+  if (!Number.isInteger(schema) || schema < 1) return bad('schema: missing');
+  if (schema > SCHEMA) return bad(`schema ${schema} is newer than this client understands (${SCHEMA})`);
+  const policies = v['policies'] as Policies;
 
   const sw = policies.switches;
   if (sw !== undefined && (!isObj(sw) || !Array.isArray(sw.features) || !sw.features.every(checkSwitch))) return bad('switches: malformed');

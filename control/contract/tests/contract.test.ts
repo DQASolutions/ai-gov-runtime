@@ -9,8 +9,8 @@ describe('parseBundle', () => {
     expect(r.ok && r.value.seq).toBe(3);
   });
 
-  it('reads the older switches-only snapshot as a bundle', () => {
-    const r = parseBundle(JSON.stringify({ ledgerId: 'L', seq: 2, at: 'x', features: [sw('all'), sw('chat', false)], settings: { t: { value: 0.5 } } }));
+  it('reads a bundle given as JSON text', () => {
+    const r = parseBundle(JSON.stringify({ schema: 1, ledgerId: 'L', seq: 2, at: 'x', policies: { switches: { features: [sw('all'), sw('chat', false)] }, settings: { t: { value: 0.5 } } } }));
     expect(r.ok).toBe(true);
     if (r.ok) {
       expect(r.value.policies.switches?.features[1]?.effectiveOn).toBe(false);
@@ -18,8 +18,12 @@ describe('parseBundle', () => {
     }
   });
 
+  it('refuses a bare switches list: only a policy bundle is read', () => {
+    expect(parseBundle({ ledgerId: 'L', seq: 2, features: [sw('all')] })).toEqual({ ok: false, error: 'not a policy bundle' });
+  });
+
   it('unwraps a relay envelope { data }', () => {
-    const r = parseBundle({ data: { seq: 1, features: [sw('all')] }, meta: {} });
+    const r = parseBundle({ data: { schema: 1, seq: 1, policies: { switches: { features: [sw('all')] } } }, meta: {} });
     expect(r.ok && r.value.seq).toBe(1);
   });
 

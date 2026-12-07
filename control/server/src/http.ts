@@ -15,15 +15,11 @@
 //   POST /v1/drills  { seq, reason, actor }   write a drill's measure into the ledger (write token)
 //   GET  /v1/export?from=&to=           evidence for a period (write token)
 //   GET  /v1/incidents/:id/export       evidence for one incident (write token)
-// Older routes kept while services move over (same ledger, same rules):
-//   GET  /v1/switches                   switches-only snapshot { ledgerId, seq, head, at, features, settings } (+ listeners)
-//   POST /v1/switches/:key  { on }      = POST /v1/policy/switches/:key
-//   POST /v1/settings/:key  { value }   = POST /v1/policy/settings/:key
 import { createServer } from 'node:http';
 import type { IncomingMessage, Server, ServerResponse } from 'node:http';
 import { timingSafeEqual } from 'node:crypto';
 import { checkReport, REPORT_PATH, unapproved } from '@dqa-ai-solutions/ai-control-contract';
-import type { SettingState, SwitchState } from '@dqa-ai-solutions/ai-control-contract';
+import type { SwitchState } from '@dqa-ai-solutions/ai-control-contract';
 import type { PolicyStore } from './store.js';
 import type { Monitor } from './monitor.js';
 import type { RegisteredSystem } from './kinds.js';
@@ -92,22 +88,6 @@ function readJson(req: IncomingMessage, max: number): Promise<Record<string, unk
 
 const STATUS = { unknown_kind: 404, unknown_key: 404, unchanged: 409, invalid: 400, ledger_broken: 503 } as const;
 
-function legacySnapshot(store: PolicyStore) {
-  const b = store.bundle();
-  const features = (b.policies.switches as { features: SwitchState[] } | undefined)?.features ?? [];
-  const settings = (b.policies.settings as Record<string, SettingState> | undefined) ?? {};
-  return { ledgerId: b.ledgerId, seq: b.seq, head: b.head, at: b.at, features, settings };
-}
-
-/** Who listens to each switch (older screens read this shape from /v1/switches). */
-function listeners(store: PolicyStore, features: SwitchState[]) {
-  const seen = store.clientsView();
-  return features.filter((f) => f.key !== 'all').map((f) => {
-    const instances = seen.filter((c) => c.feature === f.key).map((c) => ({ instance: c.instance, at: c.at, fresh: c.fresh, seq: c.seq, error: c.error }));
-    return { key: f.key, instances, listening: instances.some((i) => i.fresh) };
-  });
-}
-
 async function route(req: IncomingMessage, res: ServerResponse, o: ServerOptions, access: (r: IncomingMessage) => Access): Promise<void> {
   const { store } = o;
   const url = new URL(req.url ?? '/', 'http://x');
@@ -123,14 +103,9 @@ async function route(req: IncomingMessage, res: ServerResponse, o: ServerOptions
   const switches = () => ((store.bundle().policies.switches as { features: SwitchState[] } | undefined)?.features ?? []);
   const knownFeature = (f: string) => switches().some((x) => x.key === f) || f.length > 0 && !store.kinds.some((k) => k.name === 'switches');
 
-  if (req.method === 'GET' && (p === '/v1/policy' || p === '/v1/switches')) {
+  if (req.method === 'GET' && p === '/v1/policy') {
     store.heard(header, knownFeature);
-    if (p === '/v1/policy') {
-      send(res, 200, who === 'write' ? { ...store.bundle(), clients: store.clientsView() } : store.servedBundle());
-    } else {
-      const s = legacySnapshot(store);
-      send(res, 200, who === 'write' ? { ...s, listeners: listeners(store, s.features) } : s);
-    }
+    send(res, 200, who === 'write' ? { ...store.bundle(), clients: store.clientsView() } : store.servedBundle());
     return;
   }
   if (req.method === 'POST' && p === REPORT_PATH) {
@@ -145,16 +120,12 @@ async function route(req: IncomingMessage, res: ServerResponse, o: ServerOptions
   if (who !== 'write') { send(res, 403, { error: 'forbidden' }); return; }
 
   if (req.method === 'POST') {
-    const m = /^\/v1\/policy\/([A-Za-z0-9]{1,40})\/([A-Za-z0-9-]{1,40})$/.exec(p)
-      ?? /^\/v1\/(switches|settings)\/([A-Za-z0-9-]{1,40})$/.exec(p);
+    const m = /^\/v1\/policy\/([A-Za-z0-9]{1,40})\/([A-Za-z0-9-]{1,40})$/.exec(p);
     if (m) {
       const b = await readJson(req, o.maxBody ?? 65536);
-      const kind = m[1]!, key = m[2]!;
-      const value = p.startsWith('/v1/switches/') ? { on: b['on'] } : p.startsWith('/v1/settings/') ? { value: b['value'] } : b['value'];
-      const r = store.change(kind, key, value, b['reason'], b['actor']);
+      const r = store.change(m[1]!, m[2]!, b['value'], b['reason'], b['actor']);
       if (!r.ok) { send(res, STATUS[r.code], { error: r.code, id: r.id, message: r.message }); return; }
-      const legacy = p.startsWith('/v1/switches/') || p.startsWith('/v1/settings/');
-      send(res, 200, legacy ? { entry: r.entries[0], snapshot: legacySnapshot(store) } : { entries: r.entries, bundle: r.bundle });
+      send(res, 200, { entries: r.entries, bundle: r.bundle });
       return;
     }
     if (p === '/v1/rollback') {
