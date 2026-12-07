@@ -24,15 +24,8 @@ export type NewEntry = Pick<Entry, 'actor' | 'action' | 'target' | 'before' | 'a
 
 export const GENESIS = '0'.repeat(64);
 
-/** Canonical JSON: keys sorted, recursively, undefined dropped — same content, same string. */
-export function canonical(v: unknown): string {
-  if (Array.isArray(v)) return `[${v.map(canonical).join(',')}]`;
-  if (v && typeof v === 'object') {
-    const o = v as Record<string, unknown>;
-    return `{${Object.keys(o).sort().filter((k) => o[k] !== undefined).map((k) => `${JSON.stringify(k)}:${canonical(o[k])}`).join(',')}}`;
-  }
-  return JSON.stringify(v ?? null);
-}
+export { canonical } from '../contract/index.js';
+import { canonical } from '../contract/index.js';
 
 export function hashOf(e: Omit<Entry, 'hash'>): string {
   return createHash('sha256').update(e.prev).update(canonical(e)).digest('hex');

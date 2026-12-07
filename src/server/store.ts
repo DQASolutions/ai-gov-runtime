@@ -81,6 +81,7 @@ export class PolicyStore {
       seq: entries.length,
       head: entries.at(-1)?.hash ?? '',
       at: now.toISOString(),
+      issuedAt: entries.at(-1)?.at ?? '',
       policies: Object.fromEntries(this.kinds.map((k) => [k.name, k.fold(entries.filter((e) => k.actions.includes(e.action)))])),
     };
   }

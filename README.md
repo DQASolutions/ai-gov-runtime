@@ -52,6 +52,34 @@ const input = await guards.run('input', { text: question, feature: 'chat' });
 if (input.blocked) return yourRefusal(input.blocked);   // a fixed text, never the model's words
 ```
 
+## Signed bundles
+
+When a bundle travels through relays, mirrors or one-way links before it reaches the service that enforces it, the
+service should not have to trust any of them. Give the admin service an Ed25519 key and every bundle a service gets is
+signed; give each service the public key and it takes nothing else.
+
+```ts
+// admin service: the key stays here (made once, mode 0600)
+import { bundleSigner, loadSigningKey } from '@dqa-ai-solutions/ai-gov-runtime/server';
+const signer = bundleSigner(loadSigningKey('data/signing-key.pem', { create: true }).key);
+createControlServer({ store, readTokens, writeTokens, signer });
+// GET /v1/keys            → { keys: [{ alg, keyId, publicKey }] } — public, no token; check the keyId out of band
+// GET /v1/policy (read)   → the bundle, signed
+// GET /v1/policy (write)  → the whole bundle, `clients`, and `signed`: what a relay carries on byte for byte
+
+// each AI service: public keys by configuration (two during a rotation)
+new PolicyClient({ feature: 'chat', url, token, cacheFile, publicKeys: [pem] }).start();
+```
+
+- The signature covers `schema`, `ledgerId`, `seq`, `head`, `at`, `issuedAt`, `policies` (canonical JSON, after a fixed
+  context line). Fields beside them (`clients`, a relay's envelope) are not covered and not trusted.
+- `keyId` is the first 16 hex digits of SHA-256 over the public key (SPKI DER): `keyIdOf(pem)`.
+- A client with keys refuses an unsigned or altered bundle like one it cannot read — the copy it holds stays, and the
+  reason goes back on the next poll. Its own cache file is checked the same way.
+- No way back: an older `seq` of the same ledger is dropped; a bundle of another ledger (the admin service reinstalled)
+  is taken only when it was served later than the one held, so an old signed copy replayed does not restore an
+  earlier policy.
+
 ## Governance
 
 The control families of the common AI governance frameworks, as code every adopter gets the same way. Each change is a

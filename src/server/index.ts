@@ -12,3 +12,5 @@ export { periodReport, incidentReport } from './evidence.js';
 export type { PeriodReport, IncidentReport, LedgerProof } from './evidence.js';
 export { createControlServer, bearerAccess } from './http.js';
 export type { ServerOptions, Access } from './http.js';
+export { bundleSigner, loadSigningKey } from './signing.js';
+export type { BundleSigner } from './signing.js';
