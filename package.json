@@ -1,23 +1,67 @@
 {
-  "name": "ai-control-runtime-workspace",
-  "version": "0.1.0",
-  "private": true,
-  "description": "Source of @dqa-ai-solutions/ai-control-*: one place to switch AI features off, deny topics and tune settings, every change in a hash-chained admin ledger; a client every AI service embeds that polls the current policy bundle and keeps its last copy; a guard pipeline (input / tool / output) that enforces it. No project names, no project wording: those live in each project's configuration.",
+  "name": "@dqa-ai-solutions/ai-gov-runtime",
+  "version": "0.2.0",
+  "description": "Governance and control for the AI features of an application: switch features off at once, deny topics, tune settings — every change in a hash-chained admin ledger with a person and a reason; a client every AI service embeds that polls the policy and keeps its last copy; a guard pipeline (input / tool / output) that enforces it; a register of AI systems, the versions that run, monitoring and alerts after deployment, incidents with evidence, stop drills, consumption limits. No project names, no project wording: those live in each project's configuration.",
   "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/DQASolutions/ai-gov-runtime.git"
+  },
+  "keywords": [
+    "ai-governance",
+    "llm",
+    "guardrails",
+    "kill-switch",
+    "audit-log",
+    "iso-42001",
+    "eu-ai-act",
+    "owasp-llm"
+  ],
   "type": "module",
-  "workspaces": ["control/contract", "control/server", "control/client", "control/guards", "examples/*"],
+  "main": "./dist/contract/index.js",
+  "types": "./dist/contract/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/contract/index.d.ts",
+      "import": "./dist/contract/index.js"
+    },
+    "./contract": {
+      "types": "./dist/contract/index.d.ts",
+      "import": "./dist/contract/index.js"
+    },
+    "./client": {
+      "types": "./dist/client/index.d.ts",
+      "import": "./dist/client/index.js"
+    },
+    "./guards": {
+      "types": "./dist/guards/index.d.ts",
+      "import": "./dist/guards/index.js"
+    },
+    "./server": {
+      "types": "./dist/server/index.d.ts",
+      "import": "./dist/server/index.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "dist",
+    "NOTICE"
+  ],
+  "sideEffects": false,
   "scripts": {
-    "build": "turbo build",
-    "test": "turbo test",
-    "lint": "turbo lint",
-    "clean": "turbo clean && rm -rf node_modules"
+    "build": "rm -rf dist && tsc -p tsconfig.json",
+    "test": "npm run build && vitest run",
+    "lint": "tsc --noEmit -p tsconfig.json",
+    "clean": "rm -rf dist",
+    "prepublishOnly": "npm test"
   },
   "devDependencies": {
     "@types/node": "^25.3.5",
-    "turbo": "^2.3.0",
     "typescript": "^5.9.3",
     "vitest": "^4.0.18"
   },
-  "engines": { "node": ">=20" },
+  "engines": {
+    "node": ">=20"
+  },
   "packageManager": "npm@10.9.2"
 }

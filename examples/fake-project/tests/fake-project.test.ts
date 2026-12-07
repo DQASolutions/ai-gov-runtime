@@ -7,12 +7,12 @@ import os from 'node:os';
 import path from 'node:path';
 import type { AddressInfo } from 'node:net';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { createControlServer, deniedTopicsKind, Ledger, PolicyStore, settingsKind, switchesKind } from '@dqa-ai-solutions/ai-control-server';
-import { PolicyClient } from '@dqa-ai-solutions/ai-control-client';
+import { createControlServer, deniedTopicsKind, Ledger, PolicyStore, settingsKind, switchesKind } from '@dqa-ai-solutions/ai-gov-runtime/server';
+import { PolicyClient } from '@dqa-ai-solutions/ai-gov-runtime/client';
 import {
   createPipeline, deniedTopicsGuard, en, injectionGuard, inputHygieneGuard, maskGuard, outputSafetyGuard, readTopicAnswer, stopGuard, topicPrompt,
-} from '@dqa-ai-solutions/ai-control-guards';
-import type { DeniedTopic } from '@dqa-ai-solutions/ai-control-contract';
+} from '@dqa-ai-solutions/ai-gov-runtime/guards';
+import type { DeniedTopic } from '@dqa-ai-solutions/ai-gov-runtime/contract';
 
 // ── the helpdesk's configuration: the only project-specific part ─────────────────────────────────────────────────────
 const CONFIG = {
