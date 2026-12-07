@@ -1,4 +1,4 @@
-# ai-control-runtime
+# ai-gov-runtime
 
 Control for the AI features of an application, the same in every project that adopts it:
 
@@ -10,15 +10,20 @@ Control for the AI features of an application, the same in every project that ad
 - keep the governance an AI deployment owes (below): a register of AI systems, the versions that run, monitoring
   and alerts after deployment, incidents with evidence, stop drills, consumption limits.
 
-Four npm packages. None of them runs on its own and none names a project: a project's features, settings,
-refusal wording and domain patterns live in its own configuration.
+One npm package, `@dqa-ai-solutions/ai-gov-runtime`, with an entry point per role — a service imports only the part
+it runs. Nothing runs on its own and nothing names a project: a project's features, settings, refusal wording and
+domain patterns live in its own configuration.
 
-| Package | What it is | Where it goes |
+```bash
+npm install @dqa-ai-solutions/ai-gov-runtime
+```
+
+| Entry point | What it is | Where it goes |
 |---|---|---|
-| `@dqa-ai-solutions/ai-control-contract` | Shapes: the policy bundle, client status, turn outcomes. Pure. | Everywhere the others go |
-| `@dqa-ai-solutions/ai-control-server` | Ledger, policy kinds (switches, settings, denied topics, or your own), the store, Node `http` routes | Your admin service |
-| `@dqa-ai-solutions/ai-control-client` | Polls the bundle (default every 60 s), keeps the last good copy on disk, reports what it holds | Every AI service, and a relay if a zone cannot reach the admin service |
-| `@dqa-ai-solutions/ai-control-guards` | Guard pipeline (input / tool / output) and stock guards (stop, denied topics, injection, masking, output safety, consumption limits), language packs (`vi`, `en`) | Every AI service that answers |
+| `@dqa-ai-solutions/ai-gov-runtime/contract` (also the root) | Shapes: the policy bundle, client status, turn outcomes. Pure: no Node built-in | Everywhere the others go |
+| `@dqa-ai-solutions/ai-gov-runtime/server` | Ledger, policy kinds (switches, settings, denied topics, or your own), the store, Node `http` routes | Your admin service |
+| `@dqa-ai-solutions/ai-gov-runtime/client` | Polls the bundle (default every 60 s), keeps the last good copy on disk, reports what it holds | Every AI service, and a relay if a zone cannot reach the admin service |
+| `@dqa-ai-solutions/ai-gov-runtime/guards` | Guard pipeline (input / tool / output) and stock guards (stop, denied topics, injection, masking, output safety, consumption limits), language packs (`vi`, `en`). Pure | Every AI service that answers |
 
 Patterns it follows: externalized configuration (pull), control plane / data plane, policy administration /
 decision / enforcement points with bundle polling and status reporting in the manner of Open Policy Agent.
@@ -27,13 +32,13 @@ decision / enforcement points with bundle polling and status reporting in the ma
 
 ```ts
 // admin service
-import { Ledger, PolicyStore, switchesKind, settingsKind, deniedTopicsKind, createControlServer } from '@dqa-ai-solutions/ai-control-server';
+import { Ledger, PolicyStore, switchesKind, settingsKind, deniedTopicsKind, createControlServer } from '@dqa-ai-solutions/ai-gov-runtime/server';
 const store = new PolicyStore(new Ledger('data'), [switchesKind(features), settingsKind(settings), deniedTopicsKind()]);
 createControlServer({ store, readTokens, writeTokens }).listen(8796);
 
 // each AI service
-import { PolicyClient } from '@dqa-ai-solutions/ai-control-client';
-import { createPipeline, stopGuard, inputHygieneGuard, deniedTopicsGuard, outputSafetyGuard, topicPrompt, readTopicAnswer, vi } from '@dqa-ai-solutions/ai-control-guards';
+import { PolicyClient } from '@dqa-ai-solutions/ai-gov-runtime/client';
+import { createPipeline, stopGuard, inputHygieneGuard, deniedTopicsGuard, outputSafetyGuard, topicPrompt, readTopicAnswer, vi } from '@dqa-ai-solutions/ai-gov-runtime/guards';
 const policy = new PolicyClient({ feature: 'chat', url, token, cacheFile }).start();
 const guards = createPipeline([
   stopGuard({ isOn: (f) => policy.isOn(f) }),
@@ -71,7 +76,7 @@ itself, the decision to accept a risk, the report to an authority — the packag
 
 ```ts
 // admin service
-import { Monitor, registerKind, incidentsKind, AlertWatch, evaluateAlerts } from '@dqa-ai-solutions/ai-control-server';
+import { Monitor, registerKind, incidentsKind, AlertWatch, evaluateAlerts } from '@dqa-ai-solutions/ai-gov-runtime/server';
 const monitor = new Monitor('data');
 const store = new PolicyStore(new Ledger('data'), [switchesKind(features), settingsKind(settings), deniedTopicsKind(), registerKind(), incidentsKind()]);
 const alerts = { rules: yourRules, reportWithinHours: { serious: 72 }, messages: yourWording };
@@ -84,8 +89,8 @@ policy.record({ outcome: result.outcome, latencyMs: { total, queue }, sums: { to
 ```
 
 
-`examples/fake-project` does exactly this for a made-up helpdesk, over real HTTP, and a test there checks the
-packages hold no project's words.
+`examples/fake-project` does exactly this for a made-up helpdesk, over real HTTP, importing the package by its public
+name, and a test there checks the repository holds no project's words.
 
 ## Building
 

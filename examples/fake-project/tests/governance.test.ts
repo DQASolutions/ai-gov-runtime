@@ -6,9 +6,9 @@ import os from 'node:os';
 import path from 'node:path';
 import type { AddressInfo } from 'node:net';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { createControlServer, incidentsKind, Ledger, Monitor, PolicyStore, registerKind, settingsKind, switchesKind } from '@dqa-ai-solutions/ai-control-server';
-import { PolicyClient } from '@dqa-ai-solutions/ai-control-client';
-import { createPipeline, quotaGuard } from '@dqa-ai-solutions/ai-control-guards';
+import { createControlServer, incidentsKind, Ledger, Monitor, PolicyStore, registerKind, settingsKind, switchesKind } from '@dqa-ai-solutions/ai-gov-runtime/server';
+import { PolicyClient } from '@dqa-ai-solutions/ai-gov-runtime/client';
+import { createPipeline, quotaGuard } from '@dqa-ai-solutions/ai-gov-runtime/guards';
 
 const FEATURES = [{ key: 'all', label: 'All assistants' }, { key: 'helpdesk-bot', label: 'Helpdesk answers' }];
 const SYSTEM = {

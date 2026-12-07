@@ -1,0 +1,161 @@
+// The shapes every part of ai-gov-runtime agrees on. Pure: no Node builtin, no I/O.
+//
+//   PolicyBundle  what the server serves and every client holds: one version (`seq`) of one ledger (`ledgerId`),
+//                 with one entry per policy kind (`switches`, `settings`, `deniedTopics`, or a kind a project adds).
+//   Status        what a client says about itself on each poll: the version it holds, or why it refused a newer one.
+//   Outcome       how a turn ended, the same words in every service, so one screen can count them.
+
+/** Highest bundle schema this package understands. A bundle with a higher one is refused, never half-read. */
+export const SCHEMA = 1;
+
+export interface Actor { id: string; name: string }
+
+export interface SwitchState {
+  key: string;
+  label: string;
+  /** The switch itself. */
+  on: boolean;
+  /** Runs for real: its own switch, the master switch `all` and every switch it requires are on. */
+  effectiveOn: boolean;
+  /** Other switches holding it off although it is on (`all` first, then its requirements). */
+  blockedBy: string[];
+  reason: string | null;
+  changedBy: Actor | null;
+  changedAt: string | null;
+}
+
+export interface SettingState {
+  value: number;
+  default: number;
+  min: number;
+  max: number;
+  label: string;
+  reason: string | null;
+  changedBy: Actor | null;
+  changedAt: string | null;
+}
+
+/** A topic the assistant must not answer, even when its sources hold the answer. Shaped like the common vendor model:
+ *  a name, a definition of what it covers, a few sample questions. */
+export interface DeniedTopic {
+  id: string;
+  name: string;
+  definition: string;
+  examples: string[];
+  enabled: boolean;
+  changedBy?: Actor | null;
+  changedAt?: string | null;
+}
+
+export const TOPIC_LIMITS = { maxTopics: 30, name: 100, definition: 1000, examples: 5, example: 1000 } as const;
+export const TOPIC_ID = /^[a-z0-9][a-z0-9-]{0,39}$/;
+
+export interface Policies {
+  switches?: { features: SwitchState[] };
+  settings?: Record<string, SettingState>;
+  deniedTopics?: { topics: DeniedTopic[] };
+  [kind: string]: unknown;
+}
+
+export interface PolicyBundle {
+  schema: number;
+  ledgerId: string;
+  seq: number;
+  head: string;
+  at: string;
+  policies: Policies;
+}
+
+/** Headers a client sends on every poll; the server keeps the latest per (feature, instance). */
+export const HEADERS = {
+  feature: 'x-ai-feature',
+  instance: 'x-ai-instance',
+  seq: 'x-policy-seq',
+  ledger: 'x-policy-ledger',
+  error: 'x-policy-error',
+} as const;
+
+export interface ClientStatus {
+  feature: string;
+  instance: string;
+  /** Version the client holds (-1: none yet). */
+  seq: number;
+  ledgerId: string;
+  /** Why the client refused the last bundle it read, if it did. */
+  error: string | null;
+  at: string;
+}
+
+export type Outcome = 'answered' | 'not_in_base' | 'small_talk' | 'error' | `blocked:${string}:${string}`;
+export const blockedOutcome = (guard: string, code: string): Outcome => `blocked:${guard}:${code}`;
+export function isBlocked(o: string): o is `blocked:${string}:${string}` { return /^blocked:[^:]+:.+$/.test(o); }
+
+// ── checks ───────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+export type Checked<T> = { ok: true; value: T } | { ok: false; error: string };
+const bad = (error: string): { ok: false; error: string } => ({ ok: false, error });
+const str = (v: unknown): v is string => typeof v === 'string';
+const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
+
+/** A denied topic as typed by an administrator: trimmed, within the limits. `id` comes from the caller. */
+export function checkTopic(id: string, v: unknown): Checked<DeniedTopic> {
+  if (!TOPIC_ID.test(id)) return bad('topic id: lowercase letters, digits, dashes, at most 40');
+  if (!isObj(v)) return bad('topic: { name, definition, examples[], enabled }');
+  const name = str(v['name']) ? v['name'].trim() : '';
+  const definition = str(v['definition']) ? v['definition'].trim() : '';
+  const raw = v['examples'] ?? [];
+  if (!Array.isArray(raw) || !raw.every(str)) return bad('examples: a list of sample questions');
+  const examples = raw.map((x) => x.trim()).filter(Boolean);
+  const L = TOPIC_LIMITS;
+  if (!name || [...name].length > L.name) return bad(`name: 1–${L.name} characters`);
+  if (!definition || [...definition].length > L.definition) return bad(`definition: 1–${L.definition} characters`);
+  if (examples.length > L.examples) return bad(`examples: at most ${L.examples}`);
+  if (examples.some((x) => [...x].length > L.example)) return bad(`each example: at most ${L.example} characters`);
+  const enabled = v['enabled'] === undefined ? true : v['enabled'];
+  if (typeof enabled !== 'boolean') return bad('enabled: true/false');
+  return { ok: true, value: { id, name, definition, examples, enabled } };
+}
+
+function checkSwitch(v: unknown): v is SwitchState {
+  return isObj(v) && str(v['key']) && typeof v['effectiveOn'] === 'boolean';
+}
+
+/**
+ * Read a bundle from what a source returned: the bundle itself, or the bundle wrapped as `{ data }` (a relay's envelope).
+ * Anything else, or a schema newer than {@link SCHEMA}, is refused with the reason — a client keeps what it holds.
+ */
+export function parseBundle(input: unknown): Checked<PolicyBundle> {
+  let v: unknown = input;
+  if (str(v)) { try { v = JSON.parse(v); } catch { return bad('not JSON'); } }
+  if (isObj(v) && isObj(v['data']) && !('seq' in v)) v = v['data'];
+  if (!isObj(v)) return bad('not an object');
+  const seq = v['seq'];
+  if (typeof seq !== 'number' || !Number.isInteger(seq) || seq < 0) return bad('seq: a whole number ≥ 0');
+  const ledgerId = str(v['ledgerId']) ? v['ledgerId'] : '';
+  const head = str(v['head']) ? v['head'] : '';
+  const at = str(v['at']) ? v['at'] : '';
+  if (!isObj(v['policies'])) return bad('not a policy bundle');
+  const schema = typeof v['schema'] === 'number' ? v['schema'] : NaN;
+  if (!Number.isInteger(schema) || schema < 1) return bad('schema: missing');
+  if (schema > SCHEMA) return bad(`schema ${schema} is newer than this client understands (${SCHEMA})`);
+  const policies = v['policies'] as Policies;
+
+  const sw = policies.switches;
+  if (sw !== undefined && (!isObj(sw) || !Array.isArray(sw.features) || !sw.features.every(checkSwitch))) return bad('switches: malformed');
+  const st = policies.settings;
+  if (st !== undefined && (!isObj(st) || !Object.values(st).every((x) => isObj(x) && typeof x['value'] === 'number'))) return bad('settings: malformed');
+  const dt = policies.deniedTopics;
+  if (dt !== undefined) {
+    if (!isObj(dt) || !Array.isArray(dt.topics)) return bad('deniedTopics: malformed');
+    for (const t of dt.topics) {
+      const c = checkTopic(isObj(t) && str(t['id']) ? t['id'] : '', t);
+      if (!c.ok) return bad(`deniedTopics: ${c.error}`);
+    }
+  }
+  return { ok: true, value: { schema, ledgerId, seq, head, at, policies } };
+}
+
+/** Where a client sends what it runs and how its turns went (`Report`), next to the poll. */
+export const REPORT_PATH = '/v1/report';
+
+export * from './governance.js';
