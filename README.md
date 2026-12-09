@@ -37,7 +37,7 @@ import { Ledger, PolicyStore, switchesKind, settingsKind, deniedTopicsKind, crea
 const store = new PolicyStore(new Ledger('data'),
   [switchesKind(features), settingsKind(settings, { unchanged: 'refuse' }), deniedTopicsKind({ limits: { maxTopics: 30, name: 100, definition: 1000, examples: 5, example: 1000 }, unchanged: 'refuse' })],
   { reason: { min: 5, max: 500 }, messages: yourWording });
-createControlServer({ store, readTokens, writeTokens }).listen(8796);
+createControlServer({ store, readTokens, writeTokens }).listen(8080);
 
 // each AI service
 import { PolicyClient } from '@dqa-ai-solutions/ai-gov-runtime/client';
@@ -111,7 +111,7 @@ import { Monitor, registerKind, incidentsKind, AlertWatch, evaluateAlerts } from
 const monitor = new Monitor('data');
 const store = new PolicyStore(new Ledger('data'), [switchesKind(features), settingsKind(settings, { unchanged: 'refuse' }), deniedTopicsKind({ limits, unchanged: 'refuse' }), registerKind(), incidentsKind()]);
 const alerts = { rules: yourRules, reportWithinHours: { serious: 72 }, messages: yourWording };
-createControlServer({ store, monitor, alerts, readTokens, writeTokens }).listen(8796);
+createControlServer({ store, monitor, alerts, readTokens, writeTokens }).listen(8080);
 new AlertWatch(() => evaluateAlerts(store, monitor, alerts), (began) => yourNotify(began)).start();
 
 // each AI service
@@ -122,6 +122,25 @@ policy.record({ outcome: result.outcome, latencyMs: { total, queue }, sums: { to
 
 `examples/fake-project` does exactly this for a made-up helpdesk, over real HTTP, importing the package by its public
 name, and a test there checks the repository holds no project's words.
+
+## Changes in 0.4.0
+
+Breaking — the runtime keeps the mechanism only; prompt, language data and limits come from the project:
+
+- Removed `topicPrompt`, `readTopicAnswer`, `TopicPrompt`, the language packs `vi` and `en`, `foldVi`, `TOPIC_LIMITS`,
+  `REASON_MIN`, `REASON_MAX`. A project passes its own topic classifier; `foldMarks(map)` replaces `foldVi`.
+- Required parameters, no defaults of the runtime's own: `deniedTopicsKind({ limits })`, `checkTopic(id, v, limits)`,
+  `StoreOptions.reason`.
+- `outputSafetyGuard({ clean })`: what is taken out of the assistant's words is the project's call.
+
+Added:
+
+- Signed policy bundles (0.3.0): `bundleSigner` (Ed25519) and `loadSigningKey` on the server, `GET /v1/keys`,
+  `createControlServer({ signer })`; `publicKeys` on the client — only bundles signed by a known key are taken, from
+  the source and from the cache file; a correctly signed older bundle replayed no longer restores an earlier policy.
+- Denied topics carry `counterExamples` next to `examples`.
+- `deniedTopicsKind({ unchanged })` and `settingsKind(defs, { unchanged })`: the project says whether a valid edit that
+  changes nothing is refused or recorded.
 
 ## Building
 
