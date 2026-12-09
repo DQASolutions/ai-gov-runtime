@@ -8,8 +8,11 @@
 //   · Cannot read the source: KEEP the last copy — a stop already received stays in force while the server is down.
 //   · Never had a copy (fresh install, server unreachable): each feature takes its `defaultOn` (default on) — the AI is
 //     not made a point of failure, and nobody has ordered a stop. `state().source` says which source rules.
-//   · A bundle older (smaller `seq`) than the one held is dropped — unless it comes from ANOTHER ledger (`ledgerId`
-//     differs: the server was reinstalled).
+//   · A bundle older (smaller `seq`) than the one held is dropped. One from ANOTHER ledger (`ledgerId` differs: the
+//     server was reinstalled) is taken only when it was served later (`at`) than the one held — an old copy of an old
+//     ledger replayed is not a way back to an earlier policy.
+//   · Given the issuer's public keys (`publicKeys`), it takes only bundles signed by one of them — from the source and
+//     from its own cache file alike. Unsigned or altered → refused like a bundle it cannot read: the copy held stays.
 //   · A bundle that cannot be read, or has a schema newer than this client understands, is refused: the copy held stays,
 //     and the reason goes back to the server on the next poll (`x-policy-error`), so the admin screen shows it.
 //   · Every poll says who is asking and what it holds (`x-ai-feature`, `x-ai-instance`, `x-policy-seq`,
@@ -19,6 +22,8 @@
 //     A report that fails is kept and added to the next one. A server without reports (404) is not asked again.
 import fs from 'node:fs';
 import { hostname } from 'node:os';
+import { keySet, verifyBundle } from './verify.js';
+import type { PublicKeyInput } from './verify.js';
 import { bucketOf, HEADERS, LATENCY_BOUNDS_MS, mergeWindow, parseBundle, REPORT_PATH } from '../contract/index.js';
 import type { DeniedTopic, Manifest, PolicyBundle, SettingState, SwitchState, Window } from '../contract/index.js';
 
@@ -39,6 +44,8 @@ export interface ClientOptions {
   instance?: string;
   /** State of a feature with no copy yet, or absent from the copy (default true). Per feature, or one for all. */
   defaultOn?: boolean | Record<string, boolean>;
+  /** Public keys of the issuer (PEM or key objects, Ed25519). Given: only bundles signed by one of them are taken. */
+  publicKeys?: readonly PublicKeyInput[];
   /** Called after a newer bundle is taken. */
   onChange?: (b: PolicyBundle) => void;
   fetchImpl?: typeof fetch;
@@ -86,12 +93,28 @@ export class PolicyClient {
   private pending: Window | null = null;
   private sentManifest: { text: string; at: number } | null = null;
   private reporting = true;
+  private readonly keys: ReturnType<typeof keySet> | null;
 
   constructor(private readonly o: ClientOptions) {
+    this.keys = o.publicKeys?.length ? keySet(o.publicKeys) : null;
     if (o.cacheFile && fs.existsSync(o.cacheFile)) {
-      const r = parseBundle(fs.readFileSync(o.cacheFile, 'utf8'));
+      const r = this.take(fs.readFileSync(o.cacheFile, 'utf8'));
       if (r.ok) { this.held = r.value; this.source = 'cache'; }
     }
+  }
+
+  /** Read a bundle and, when keys are given, check its signature. */
+  private take(text: string) {
+    const r = parseBundle(text);
+    return r.ok && this.keys ? verifyBundle(r.value, this.keys) : r;
+  }
+
+  /** A bundle not to take over the one held: older in the same ledger, or served earlier from another ledger. */
+  private older(b: PolicyBundle, h: PolicyBundle | null): boolean {
+    if (!h) return false;
+    if (b.ledgerId === h.ledgerId) return b.seq < h.seq;
+    const tb = Date.parse(b.at), th = Date.parse(h.at);
+    return Number.isFinite(tb) && Number.isFinite(th) && tb <= th;
   }
 
   /** The bundle held, or null. */
@@ -160,7 +183,7 @@ export class PolicyClient {
     try {
       const text = await this.read();
       if (text === null) return;
-      const r = parseBundle(text);
+      const r = this.take(text);
       if (!r.ok) {
         this.refused = `version not applied: ${r.error}`;
         this.error = null;
@@ -171,7 +194,7 @@ export class PolicyClient {
       this.refused = null;
       this.error = null;
       this.source = 'live';
-      if (h && b.ledgerId === h.ledgerId && b.seq < h.seq) return;
+      if (this.older(b, h)) return;
       const changed = !h || b.seq !== h.seq || b.ledgerId !== h.ledgerId;
       this.held = b;
       if (this.o.cacheFile) fs.writeFileSync(this.o.cacheFile, JSON.stringify(b), { mode: 0o600 });
@@ -252,3 +275,6 @@ export class PolicyClient {
 
   stop(): void { if (this.timer) clearInterval(this.timer); this.timer = null; }
 }
+
+export { keyIdOf, keySet, verifyBundle } from './verify.js';
+export type { PublicKeyInput } from './verify.js';

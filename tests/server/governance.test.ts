@@ -19,10 +19,10 @@ const who = { id: 'u1', name: 'Admin One' };
 const FEATURES = [{ key: 'all', label: 'Everything' }, { key: 'chat', label: 'Chat' }, { key: 'triage', label: 'Triage' }];
 const make = (dir = tmp()) => new PolicyStore(new Ledger(dir), [
   switchesKind(FEATURES),
-  settingsKind({ errorShare: { label: 'Error share', default: 0.2, min: 0, max: 1 } }),
+  settingsKind({ errorShare: { label: 'Error share', default: 0.2, min: 0, max: 1 } }, { unchanged: 'refuse' }),
   registerKind(),
   incidentsKind(),
-]);
+], { reason: { min: 5, max: 500 } });
 const SYSTEM = {
   name: 'Help assistant',
   features: ['chat'],

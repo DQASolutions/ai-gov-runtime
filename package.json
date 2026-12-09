@@ -1,6 +1,6 @@
 {
   "name": "@dqa-ai-solutions/ai-gov-runtime",
-  "version": "0.2.0",
+  "version": "0.4.0",
   "description": "Governance and control for the AI features of an application: switch features off at once, deny topics, tune settings — every change in a hash-chained admin ledger with a person and a reason; a client every AI service embeds that polls the policy and keeps its last copy; a guard pipeline (input / tool / output) that enforces it; a register of AI systems, the versions that run, monitoring and alerts after deployment, incidents with evidence, stop drills, consumption limits. No project names, no project wording: those live in each project's configuration.",
   "license": "Apache-2.0",
   "repository": {

@@ -23,7 +23,7 @@ npm install @dqa-ai-solutions/ai-gov-runtime
 | `@dqa-ai-solutions/ai-gov-runtime/contract` (also the root) | Shapes: the policy bundle, client status, turn outcomes. Pure: no Node built-in | Everywhere the others go |
 | `@dqa-ai-solutions/ai-gov-runtime/server` | Ledger, policy kinds (switches, settings, denied topics, or your own), the store, Node `http` routes | Your admin service |
 | `@dqa-ai-solutions/ai-gov-runtime/client` | Polls the bundle (default every 60 s), keeps the last good copy on disk, reports what it holds | Every AI service, and a relay if a zone cannot reach the admin service |
-| `@dqa-ai-solutions/ai-gov-runtime/guards` | Guard pipeline (input / tool / output) and stock guards (stop, denied topics, injection, masking, output safety, consumption limits), language packs (`vi`, `en`). Pure | Every AI service that answers |
+| `@dqa-ai-solutions/ai-gov-runtime/guards` | Guard pipeline (input / tool / output) and stock guards (stop, denied topics, injection, masking, output safety, consumption limits). It ships no language data and no prompt: patterns, masks, refusals and the classifier are yours. Pure | Every AI service that answers |
 
 Patterns it follows: externalized configuration (pull), control plane / data plane, policy administration /
 decision / enforcement points with bundle polling and status reporting in the manner of Open Policy Agent.
@@ -33,24 +33,55 @@ decision / enforcement points with bundle polling and status reporting in the ma
 ```ts
 // admin service
 import { Ledger, PolicyStore, switchesKind, settingsKind, deniedTopicsKind, createControlServer } from '@dqa-ai-solutions/ai-gov-runtime/server';
-const store = new PolicyStore(new Ledger('data'), [switchesKind(features), settingsKind(settings), deniedTopicsKind()]);
-createControlServer({ store, readTokens, writeTokens }).listen(8796);
+// every limit and every word is the project's: the runtime holds none of its own
+const store = new PolicyStore(new Ledger('data'),
+  [switchesKind(features), settingsKind(settings, { unchanged: 'refuse' }), deniedTopicsKind({ limits: { maxTopics: 30, name: 100, definition: 1000, examples: 5, example: 1000 }, unchanged: 'refuse' })],
+  { reason: { min: 5, max: 500 }, messages: yourWording });
+createControlServer({ store, readTokens, writeTokens }).listen(8080);
 
 // each AI service
 import { PolicyClient } from '@dqa-ai-solutions/ai-gov-runtime/client';
-import { createPipeline, stopGuard, inputHygieneGuard, deniedTopicsGuard, outputSafetyGuard, topicPrompt, readTopicAnswer, vi } from '@dqa-ai-solutions/ai-gov-runtime/guards';
+import { createPipeline, stopGuard, inputHygieneGuard, injectionGuard, deniedTopicsGuard, outputSafetyGuard } from '@dqa-ai-solutions/ai-gov-runtime/guards';
 const policy = new PolicyClient({ feature: 'chat', url, token, cacheFile }).start();
 const guards = createPipeline([
   stopGuard({ isOn: (f) => policy.isOn(f) }),
   inputHygieneGuard(),
-  deniedTopicsGuard({ topics: () => policy.deniedTopics(), classify: async (text, topics) => {
-    const p = topicPrompt(text, topics); return readTopicAnswer(await yourModel(p.system, p.user), topics);
-  } }),
+  injectionGuard({ patterns: yourLanguage.injection, fold: yourLanguage.fold }),
+  // your prompt, your model, your reading of its answer: return a listed topic id or null; throw if unsure (fails closed)
+  deniedTopicsGuard({ topics: () => policy.deniedTopics(), classify: yourTopicClassifier }),
   outputSafetyGuard(),
 ]);
 const input = await guards.run('input', { text: question, feature: 'chat' });
 if (input.blocked) return yourRefusal(input.blocked);   // a fixed text, never the model's words
 ```
+
+## Signed bundles
+
+When a bundle travels through relays, mirrors or one-way links before it reaches the service that enforces it, the
+service should not have to trust any of them. Give the admin service an Ed25519 key and every bundle a service gets is
+signed; give each service the public key and it takes nothing else.
+
+```ts
+// admin service: the key stays here (made once, mode 0600)
+import { bundleSigner, loadSigningKey } from '@dqa-ai-solutions/ai-gov-runtime/server';
+const signer = bundleSigner(loadSigningKey('data/signing-key.pem', { create: true }).key);
+createControlServer({ store, readTokens, writeTokens, signer });
+// GET /v1/keys            → { keys: [{ alg, keyId, publicKey }] } — public, no token; check the keyId out of band
+// GET /v1/policy (read)   → the bundle, signed
+// GET /v1/policy (write)  → the whole bundle, `clients`, and `signed`: what a relay carries on byte for byte
+
+// each AI service: public keys by configuration (two during a rotation)
+new PolicyClient({ feature: 'chat', url, token, cacheFile, publicKeys: [pem] }).start();
+```
+
+- The signature covers `schema`, `ledgerId`, `seq`, `head`, `at`, `issuedAt`, `policies` (canonical JSON, after a fixed
+  context line). Fields beside them (`clients`, a relay's envelope) are not covered and not trusted.
+- `keyId` is the first 16 hex digits of SHA-256 over the public key (SPKI DER): `keyIdOf(pem)`.
+- A client with keys refuses an unsigned or altered bundle like one it cannot read — the copy it holds stays, and the
+  reason goes back on the next poll. Its own cache file is checked the same way.
+- No way back: an older `seq` of the same ledger is dropped; a bundle of another ledger (the admin service reinstalled)
+  is taken only when it was served later than the one held, so an old signed copy replayed does not restore an
+  earlier policy.
 
 ## Governance
 
@@ -78,9 +109,9 @@ itself, the decision to accept a risk, the report to an authority — the packag
 // admin service
 import { Monitor, registerKind, incidentsKind, AlertWatch, evaluateAlerts } from '@dqa-ai-solutions/ai-gov-runtime/server';
 const monitor = new Monitor('data');
-const store = new PolicyStore(new Ledger('data'), [switchesKind(features), settingsKind(settings), deniedTopicsKind(), registerKind(), incidentsKind()]);
+const store = new PolicyStore(new Ledger('data'), [switchesKind(features), settingsKind(settings, { unchanged: 'refuse' }), deniedTopicsKind({ limits, unchanged: 'refuse' }), registerKind(), incidentsKind()]);
 const alerts = { rules: yourRules, reportWithinHours: { serious: 72 }, messages: yourWording };
-createControlServer({ store, monitor, alerts, readTokens, writeTokens }).listen(8796);
+createControlServer({ store, monitor, alerts, readTokens, writeTokens }).listen(8080);
 new AlertWatch(() => evaluateAlerts(store, monitor, alerts), (began) => yourNotify(began)).start();
 
 // each AI service
@@ -91,6 +122,25 @@ policy.record({ outcome: result.outcome, latencyMs: { total, queue }, sums: { to
 
 `examples/fake-project` does exactly this for a made-up helpdesk, over real HTTP, importing the package by its public
 name, and a test there checks the repository holds no project's words.
+
+## Changes in 0.4.0
+
+Breaking — the runtime keeps the mechanism only; prompt, language data and limits come from the project:
+
+- Removed `topicPrompt`, `readTopicAnswer`, `TopicPrompt`, the language packs `vi` and `en`, `foldVi`, `TOPIC_LIMITS`,
+  `REASON_MIN`, `REASON_MAX`. A project passes its own topic classifier; `foldMarks(map)` replaces `foldVi`.
+- Required parameters, no defaults of the runtime's own: `deniedTopicsKind({ limits })`, `checkTopic(id, v, limits)`,
+  `StoreOptions.reason`.
+- `outputSafetyGuard({ clean })`: what is taken out of the assistant's words is the project's call.
+
+Added:
+
+- Signed policy bundles (0.3.0): `bundleSigner` (Ed25519) and `loadSigningKey` on the server, `GET /v1/keys`,
+  `createControlServer({ signer })`; `publicKeys` on the client — only bundles signed by a known key are taken, from
+  the source and from the cache file; a correctly signed older bundle replayed no longer restores an earlier policy.
+- Denied topics carry `counterExamples` next to `examples`.
+- `deniedTopicsKind({ unchanged })` and `settingsKind(defs, { unchanged })`: the project says whether a valid edit that
+  changes nothing is refused or recorded.
 
 ## Building
 

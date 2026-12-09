@@ -1,6 +1,9 @@
 // HTTP for the control server (Node http only).
 //   GET  /healthz                       alive + is the ledger chain intact (no token)
-//   GET  /v1/policy                     the bundle — clients poll it (read or write token); write token also gets `clients`
+//   GET  /v1/keys                       the public key the served bundle is signed with (no token: it is public)
+//   GET  /v1/policy                     the bundle — clients poll it (read or write token), signed when the server has a key;
+//                                       write token gets the whole bundle, `clients`, and `signed`: the bundle a service gets,
+//                                       signed — what a relay carries on unchanged
 //   POST /v1/policy/:kind/:key          { value, reason, actor } — one change (write token)
 //   POST /v1/rollback                   { toSeq, reason, actor } — back to a version, as new lines (write token)
 //   POST /v1/audit/:name                audit-only act configured by the project (write token)
@@ -22,6 +25,7 @@ import { checkReport, REPORT_PATH, unapproved } from '../contract/index.js';
 import type { SwitchState } from '../contract/index.js';
 import type { PolicyStore } from './store.js';
 import type { Monitor } from './monitor.js';
+import type { BundleSigner } from './signing.js';
 import type { RegisteredSystem } from './kinds.js';
 import { evaluateAlerts } from './alerts.js';
 import type { AlertOptions } from './alerts.js';
@@ -41,6 +45,8 @@ export interface ServerOptions {
   /** Takes the services' reports; without it `/v1/report` answers 404 and the clients stop sending. */
   monitor?: Monitor;
   alerts?: AlertOptions;
+  /** Signs every bundle served to a service. Without it bundles go unsigned (a client given keys refuses them). */
+  signer?: BundleSigner;
 }
 
 const DAY = 86_400_000;
@@ -97,6 +103,10 @@ async function route(req: IncomingMessage, res: ServerResponse, o: ServerOptions
     send(res, 200, { ok, ledger: ok ? 'intact' : 'broken', seq: store.ledger.seq });
     return;
   }
+  if (req.method === 'GET' && p === '/v1/keys') {
+    send(res, 200, { keys: o.signer ? [{ alg: 'ed25519', keyId: o.signer.keyId, publicKey: o.signer.publicKeyPem }] : [] });
+    return;
+  }
   const who = access(req);
   if (!who) { send(res, 401, { error: 'unauthorized' }); return; }
   const header = (n: string) => { const v = req.headers[n]; return Array.isArray(v) ? v[0] : v; };
@@ -105,7 +115,9 @@ async function route(req: IncomingMessage, res: ServerResponse, o: ServerOptions
 
   if (req.method === 'GET' && p === '/v1/policy') {
     store.heard(header, knownFeature);
-    send(res, 200, who === 'write' ? { ...store.bundle(), clients: store.clientsView() } : store.servedBundle());
+    const now = new Date();
+    const served = o.signer ? o.signer.sign(store.servedBundle(now)) : store.servedBundle(now);
+    send(res, 200, who === 'write' ? { ...store.bundle(now), clients: store.clientsView(), ...(o.signer ? { signed: served } : {}) } : served);
     return;
   }
   if (req.method === 'POST' && p === REPORT_PATH) {

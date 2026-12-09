@@ -95,12 +95,14 @@ export function maskGuard(o: {
 }
 
 /** The assistant's own words: no links, HTML, markdown images or links, code fences. */
-export function outputSafetyGuard(o: { id?: string } = {}): Guard {
+export function outputSafetyGuard(o: { id?: string; clean?: (text: string) => { text: string; signals: string[] } } = {}): Guard {
+  // what is taken out of the assistant's words is the project's call; without one, links, HTML, images and fences go
+  const clean = o.clean ?? safeOwnWords;
   return {
     id: o.id ?? 'output-safety',
     stages: ['output'],
     check(ctx) {
-      const r = safeOwnWords(ctx.text);
+      const r = clean(ctx.text);
       return r.signals.length ? { action: 'transform', text: r.text, signals: r.signals } : pass;
     },
   };
